@@ -29,7 +29,10 @@ import kotlinx.coroutines.*
 @Composable
 fun Counter() {
     var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) {
+    val active = LocalForeground.current
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        now = Instant.now()
         while (isActive) {
             delay(1000)
             now = Instant.now()
@@ -52,17 +55,6 @@ fun Counter() {
 private fun clock(s: Long) = "%02d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60)
 
 @Composable
-fun cycle(rt: DesktopRuntime): List<InvocationRecord> {
-    val day by rt.day.collectAsState()
-    val revision by rt.calls.revision.collectAsState()
-    val records by
-        produceState<List<InvocationRecord>>(emptyList(), day, revision) {
-            value = rt.calls.query(QuotaDay.start().toEpochMilli())
-        }
-    return records
-}
-
-@Composable
 fun BrandTitle(action: () -> Unit) {
     val shift = with(LocalDensity.current) { 1.dp.roundToPx() }
     Row(
@@ -78,7 +70,7 @@ fun BrandTitle(action: () -> Unit) {
             letterSpacing = (-0.7).sp,
         )
         Text(
-            "v0.1.0",
+            APP_VERSION,
             Modifier.alignBy(FirstBaseline).padding(start = 5.dp),
             color = gray,
             style = MaterialTheme.typography.labelMedium,
@@ -90,8 +82,9 @@ fun BrandTitle(action: () -> Unit) {
 fun Status(rt: DesktopRuntime, phase: GatewayPhase, paused: Boolean) {
     val start by rt.server.runningSince.collectAsState()
     var now by remember { mutableLongStateOf(System.nanoTime() / 1000000) }
-    LaunchedEffect(start) {
-        while (start != null) {
+    val active = LocalForeground.current
+    LaunchedEffect(start, active) {
+        while (active && start != null) {
             now = System.nanoTime() / 1000000
             delay(1000)
         }
@@ -129,7 +122,7 @@ fun Overview(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation, phase: Ga
     val tunnel by rt.tunnel.status.collectAsState()
     val addresses by rt.addresses.collectAsState()
     val busy by rt.busy.collectAsState()
-    val recent = cycle(rt)
+    val cycle by rt.cycle.collectVisible()
     val running = phase == GatewayPhase.RUNNING
     val available = p.accounts.count { it.available && it.cooldown("") == null }
     ScrollPage(16) {
@@ -232,7 +225,7 @@ fun Overview(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation, phase: Ga
                         VerticalDivider(Modifier.height(44.dp))
                         Column(Modifier.weight(1f).clickable { n.calls() }) {
                             Text(
-                                recent.size.toString(),
+                                cycle.records.size.toString(),
                                 color = accent,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
@@ -331,11 +324,11 @@ fun Overview(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation, phase: Ga
         Panel(padding = 16, spacing = 8) {
             SectionLink("最近调用", "全部记录") { n.calls() }
             TableHead()
-            if (recent.isEmpty())
+            if (cycle.records.isEmpty())
                 Box(Modifier.fillMaxWidth().height(62.dp), contentAlignment = Alignment.Center) {
                     Hint("暂无调用记录")
                 }
-            recent.sortedByDescending { it.startedAt }.take(5).forEach { r -> CallRow(r) }
+            cycle.recent.forEach { r -> key(r.id) { CallRow(r) } }
         }
     }
 }
@@ -399,7 +392,7 @@ fun Shortcut(title: String, icon: ImageVector, mod: Modifier, action: () -> Unit
 @Composable
 fun Models(rt: DesktopRuntime) {
     val p by rt.state.state.collectAsState()
-    val catalog = remember(p) { Catalog.merge(p.accounts) }
+    val catalog = remember(p.accounts) { Catalog.merge(p.accounts) }
     var query by remember { mutableStateOf("") }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -419,7 +412,10 @@ fun Models(rt: DesktopRuntime) {
                 .forEach { (s, w) -> Hint(s, Modifier.weight(w)) }
             Spacer(Modifier.width(40.dp))
         }
-        val models = catalog.entries.filter { it.model.id.contains(query, true) }
+        val models =
+            remember(catalog, query) {
+                catalog.entries.filter { it.model.id.contains(query, true) }
+            }
         if (models.isEmpty()) Hint("没有匹配的模型")
         val scroll = rememberLazyListState()
         Box {

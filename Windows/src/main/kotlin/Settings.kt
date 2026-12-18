@@ -111,9 +111,13 @@ fun Settings(
     hide: () -> Unit,
     quit: () -> Unit,
 ) {
-    val calls by rt.calls.savedBytes.collectAsState()
-    val logs by rt.logs.savedBytes.collectAsState()
-    val captures by rt.captures.summaries.collectAsState()
+    val calls by rt.calls.savedBytes.collectVisible()
+    val logs by rt.logs.savedBytes.collectVisible()
+    val captures by rt.captures.summaries.collectVisible()
+    val captureSize = remember(captures) { captures.sumOf { it.byteSize } }
+    val display = LocalDisplay.current
+    val zoom = LocalAppliedZoom.current
+    var zoomMenu by remember { mutableStateOf(false) }
     fun mb(bytes: Long) = "%.2f MB".format(bytes / 1048576.0)
     var appearance by remember { mutableStateOf(false) }
     Toolbar("设置")
@@ -155,9 +159,7 @@ fun Settings(
                         Setting(
                             BridgeIcons.Swap,
                             "请求与响应",
-                            (if (c.saveCaptures) "已开启" else "已关闭") +
-                                " · " +
-                                mb(captures.sumOf { it.byteSize }),
+                            (if (c.saveCaptures) "已开启" else "已关闭") + " · " + mb(captureSize),
                         ) {
                             n.setting = "请求与响应"
                         }
@@ -186,7 +188,38 @@ fun Settings(
                                 }
                             }
                         }
-                        Setting(BridgeIcons.InfoCircle, "关于", "v0.1.0") { n.setting = "关于" }
+                        Box {
+                            Setting(
+                                Icons.Outlined.Search,
+                                "界面缩放",
+                                if (display.selected == 0) "自动 · $zoom%" else "$zoom%",
+                                expand = true,
+                            ) {
+                                zoomMenu = true
+                            }
+                            DropdownMenu(zoomMenu, { zoomMenu = false }) {
+                                listOf(0).plus(zoomSteps).forEach { step ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(if (step == 0) "自动  (Ctrl+0)" else "$step%")
+                                        },
+                                        onClick = {
+                                            display.selected = step
+                                            zoomMenu = false
+                                        },
+                                        trailingIcon = {
+                                            if (display.selected == step)
+                                                Icon(Icons.Outlined.Check, null, tint = accent)
+                                        },
+                                    )
+                                }
+                                HorizontalDivider()
+                                Hint("Ctrl + / −  调整大小", Modifier.padding(12.dp))
+                                if (zoom < display.requested)
+                                    Hint("放大窗口可显示 ${display.requested}%", Modifier.padding(12.dp))
+                            }
+                        }
+                        Setting(BridgeIcons.InfoCircle, "关于", APP_VERSION) { n.setting = "关于" }
                     }
                 }
             }
@@ -196,7 +229,7 @@ fun Settings(
                 key(n.setting) {
                     if (n.setting == "模型配额") {
                         Lead("模型配额")
-                        Quotas(rt, rt.state.state.collectAsState().value)
+                        Quotas(rt, rt.state.state.collectVisible().value)
                     } else ServiceOptions(rt, c, n, hide, quit)
                 }
             }
@@ -215,7 +248,7 @@ fun ServiceOptions(
     var c by remember(config) { mutableStateOf(config) }
     var port by remember(config) { mutableStateOf(config.port.toString()) }
     var show by remember { mutableStateOf(false) }
-    val busy by rt.busy.collectAsState()
+    val busy by rt.busy.collectVisible()
     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(n.setting, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
         if (n.setting != "关于" && n.setting != "后台运行")
@@ -308,7 +341,7 @@ fun ServiceOptions(
             "关于" ->
                 Panel {
                     GatewayBrandMark(Modifier.size(54.dp))
-                    Lead("GGGateway  v0.1.0")
+                    Lead("GGGateway  $APP_VERSION")
                     Hint("Windows x64   ·   AGPL-3.0")
                     Hint("基于 GoldenglowMeow/GGGateway 的桌面移植。系统浏览器目前仅支持打开 AI Studio，不能自动同步会话。")
                     Tiny("打开 GitHub 仓库") {

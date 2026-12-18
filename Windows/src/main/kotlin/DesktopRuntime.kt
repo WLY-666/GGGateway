@@ -55,6 +55,7 @@ class DesktopRuntime(val root: File, host: File) : AutoCloseable {
     val notice = MutableStateFlow("")
     val addresses = MutableStateFlow(lanAddresses())
     val day = MutableStateFlow(QuotaDay.key())
+    internal val cycle = cycleIndex()
     val busy = MutableStateFlow(false)
     private val transitions = Mutex()
 

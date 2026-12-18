@@ -1,5 +1,7 @@
 package com.gggateway.desktop
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -9,9 +11,10 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.text.font.*
@@ -21,6 +24,7 @@ import androidx.compose.ui.window.*
 import com.gggateway.app.*
 import com.gggateway.gateway.*
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -30,6 +34,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import javax.imageio.ImageIO
 import javax.swing.JOptionPane
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
 private val timeFormat =
@@ -115,6 +120,10 @@ fun main() {
             ImageIO.read(DesktopRuntime::class.java.getResource("/assets/AppIcon.png"))
                 .toComposeImageBitmap()
         )
+    val displayFile = root.resolve("desktop.json")
+    val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.size
+    var layout = DisplayOptions.load(displayFile).within(area)
+    val scale = DisplayScale(layout.zoom, recommendedZoom(area))
     try {
         application(exitProcessOnExit = false) {
             var visible by remember { mutableStateOf(true) }
@@ -123,24 +132,31 @@ fun main() {
             val canHide = SystemTray.isSupported()
             val windowState =
                 rememberWindowState(
-                    width =
-                        minOf(
-                                1120,
-                                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-                                    .maximumWindowBounds
-                                    .width - 26,
-                            )
-                            .dp,
-                    height =
-                        minOf(
-                                800,
-                                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
-                                    .maximumWindowBounds
-                                    .height - 32,
-                            )
-                            .dp,
+                    width = layout.width.dp,
+                    height = layout.height.dp,
+                    placement =
+                        if (layout.maximized) WindowPlacement.Maximized
+                        else WindowPlacement.Floating,
                     position = WindowPosition(Alignment.Center),
                 )
+            LaunchedEffect(windowState) {
+                snapshotFlow { windowState.placement to windowState.size }
+                    .collect { (mode, size) ->
+                        if (
+                            mode == WindowPlacement.Floating &&
+                                size.isSpecified &&
+                                !windowState.isMinimized
+                        )
+                            layout =
+                                layout.copy(
+                                    width = size.width.value.roundToInt(),
+                                    height = size.height.value.roundToInt(),
+                                    maximized = false,
+                                )
+                        else if (mode == WindowPlacement.Maximized)
+                            layout = layout.copy(maximized = true)
+                    }
+            }
             if (canHide)
                 Tray(
                     icon,
@@ -171,8 +187,13 @@ fun main() {
                 title = "GGGateway",
                 icon = icon,
                 state = windowState,
+                onPreviewKeyEvent = scale::shortcut,
             ) {
-                window.minimumSize = Dimension(800, 570)
+                DisposableEffect(window) {
+                    window.minimumSize = Dimension(minOf(760, area.width), minOf(510, area.height))
+                    onDispose {}
+                }
+                val foreground = visible && !windowState.isMinimized
                 val p by runtime.state.state.collectAsState()
                 val dark =
                     when (p.config.appearance) {
@@ -180,12 +201,16 @@ fun main() {
                         Appearance.LIGHT -> false
                         else -> isSystemInDarkTheme()
                     }
-                MaterialTheme(colorScheme = bridgeColors(dark)) {
+                DesktopScreen(scale, dark, foreground) {
                     App(runtime, p, nav, phase, { visible = false }, { exitApplication() })
                 }
             }
         }
     } finally {
+        // Persist only the window geometry and zoom, once on a clean exit.
+        runCatching {
+            displayFile.writeText(codec.encodeToString(layout.copy(zoom = scale.selected)))
+        }
         runtime.close()
         lock.release()
         lockFile.close()
@@ -202,6 +227,8 @@ fun App(
     hide: () -> Unit,
     quit: () -> Unit,
 ) {
+    val compact = LocalCompact.current
+    val side = if (compact) 16.dp else 26.dp
     val titles = listOf("概览", "账号", "记录", "设置")
     val icons =
         listOf(
@@ -210,7 +237,8 @@ fun App(
             Icons.AutoMirrored.Outlined.List,
             Icons.Outlined.Settings,
         )
-    val message by rt.notice.collectAsState()
+    val tabs = rememberSaveableStateHolder()
+    val message by rt.notice.collectVisible()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(message) {
         if (message.isNotEmpty()) {
@@ -228,10 +256,10 @@ fun App(
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
-                    Modifier.widthIn(max = 1440.dp)
+                    Modifier.widthIn(max = 1560.dp)
                         .fillMaxWidth()
-                        .height(78.dp)
-                        .padding(horizontal = 26.dp),
+                        .height(if (compact) 62.dp else 78.dp)
+                        .padding(horizontal = side),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrandTitle { n.go(0) }
@@ -239,13 +267,16 @@ fun App(
                     titles.forEachIndexed { i, s ->
                         val active = n.tab == i
                         val color = if (active) accent else gray
+                        val highlight = colors.primaryContainer
+                        val selection = animateFloatAsState(if (active) 1f else 0f, tween(130))
                         Row(
                             Modifier.clip(CircleShape)
-                                .background(
-                                    if (active) colors.primaryContainer else Color.Transparent
-                                )
+                                .drawBehind { drawRect(highlight, alpha = selection.value) }
                                 .clickable { n.go(i) }
-                                .padding(horizontal = 18.dp, vertical = 11.dp),
+                                .padding(
+                                    horizontal = if (compact) 12.dp else 18.dp,
+                                    vertical = if (compact) 8.dp else 11.dp,
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
@@ -276,10 +307,10 @@ fun App(
             }
             HorizontalDivider()
             Column(
-                Modifier.widthIn(max = 1440.dp)
+                Modifier.widthIn(max = 1560.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 26.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = side, vertical = if (compact) 8.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
             ) {
                 if (n.page.isNotEmpty()) {
                     Row(Modifier.height(46.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -299,11 +330,13 @@ fun App(
                         "模型目录" -> Models(rt)
                         "模型配额" -> Quotas(rt, p)
                         "" ->
-                            when (n.tab) {
-                                0 -> Overview(rt, p, n, phase)
-                                1 -> Accounts(rt, p, n)
-                                2 -> History(rt, n)
-                                else -> Settings(rt, p.config, n, hide, quit)
+                            tabs.SaveableStateProvider(n.tab) {
+                                when (n.tab) {
+                                    0 -> Overview(rt, p, n, phase)
+                                    1 -> Accounts(rt, p, n)
+                                    2 -> History(rt, n)
+                                    else -> Settings(rt, p.config, n, hide, quit)
+                                }
                             }
                         else -> ServiceOptions(rt, p.config, n, hide, quit)
                     }
@@ -332,7 +365,10 @@ fun TwoPanes(
     left: @Composable () -> Unit,
     right: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    Row(
+        Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalCompact.current) 14.dp else 20.dp),
+    ) {
         Box(Modifier.weight(leftWeight)) { left() }
         Box(Modifier.weight(1f - leftWeight)) { right() }
     }
@@ -343,13 +379,18 @@ fun ScrollPage(gap: Int = 12, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 12.dp),
+            Modifier.fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(vertical = if (LocalCompact.current) 7.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(gap.dp),
             content = content,
         )
         VerticalScrollbar(
             rememberScrollbarAdapter(scroll),
-            Modifier.align(Alignment.CenterEnd).offset(x = 12.dp).width(5.dp).fillMaxHeight(),
+            Modifier.align(Alignment.CenterEnd)
+                .offset(x = if (LocalCompact.current) 7.dp else 12.dp)
+                .width(7.dp)
+                .fillMaxHeight(),
         )
     }
 }

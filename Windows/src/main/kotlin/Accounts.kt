@@ -31,11 +31,18 @@ fun Health(list: List<Account>) {
         Box(Modifier.fillMaxWidth().height(6.dp).background(colors.surfaceVariant, CircleShape))
         return
     }
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (list.size < 50) 3.dp else 0.dp),
-    ) {
-        list.forEach { Box(Modifier.weight(1f).height(6.dp).background(tone(it), CircleShape)) }
+    val tones = list.map { tone(it) }
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+        val step = size.width / tones.size
+        val gap = if (tones.size < 50) minOf(3.dp.toPx(), step / 3) else 0f
+        tones.forEachIndexed { i, color ->
+            drawRoundRect(
+                color,
+                topLeft = androidx.compose.ui.geometry.Offset(step * i, 0f),
+                size = androidx.compose.ui.geometry.Size(step - gap, size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(gap),
+            )
+        }
     }
 }
 
@@ -175,7 +182,7 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
         return
     }
     val list = p.accounts
-    val calls = cycle(rt)
+    val cycle by rt.cycle.collectVisible()
     val available = list.count { it.available && it.cooldown("") == null }
     TwoPanes(
         .43f,
@@ -190,7 +197,7 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
                             horizontalAlignment = Alignment.End,
                         ) {
                             Text(
-                                calls.size.toString(),
+                                cycle.records.size.toString(),
                                 fontSize = 18.sp,
                                 color = accent,
                                 fontWeight = FontWeight.Bold,
@@ -267,132 +274,125 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
             }
         },
         right = {
-            ScrollPage(14) {
-                if (list.isEmpty())
-                    Panel(padding = 22, spacing = 16) {
-                        Lead("添加第一个账号")
-                        Hint("每个账号使用独立的登录环境。登录后可在这里管理账号顺位、状态和模型额度。")
-                        Button({ n.add() }) {
-                            Icon(Icons.Outlined.Add, null, Modifier.size(17.dp))
-                            Text(" 添加账号")
-                        }
-                    }
-                else Caption(if (n.sorting) "拖动序号或使用按钮调整顺位" else "账号  ·  ${list.size}")
-                list.forEachIndexed { i, a ->
-                    key(a.id) {
-                        val drag =
-                            Modifier.pointerInput(i, list.size) {
-                                var dy = 0f
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { dy = 0f },
-                                    onDragEnd = {
-                                        val dest =
-                                            (i +
-                                                    (dy / (if (n.sorting) 86.dp else 230.dp).toPx())
-                                                        .roundToInt())
-                                                .coerceIn(0, list.lastIndex)
-                                        rt.perform { rt.state.reorder(a.id, dest) }
-                                    },
-                                ) { change, d ->
-                                    change.consume()
-                                    dy += d.y
-                                }
+            ListPanel(gap = 14, inset = 12) {
+                item(key = "account-header") {
+                    if (list.isEmpty())
+                        Panel(padding = 22, spacing = 16) {
+                            Lead("添加第一个账号")
+                            Hint("每个账号使用独立的登录环境。登录后可在这里管理账号顺位、状态和模型额度。")
+                            Button({ n.add() }) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(17.dp))
+                                Text(" 添加账号")
                             }
-                        Panel {
+                        }
+                    else Caption(if (n.sorting) "拖动序号或使用按钮调整顺位" else "账号  ·  ${list.size}")
+                }
+                itemsIndexed(list, key = { _, a -> "account-${a.id}" }) { i, a ->
+                    val drag =
+                        Modifier.pointerInput(i, list.size) {
+                            var dy = 0f
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { dy = 0f },
+                                onDragEnd = {
+                                    val dest =
+                                        (i +
+                                                (dy / (if (n.sorting) 86.dp else 230.dp).toPx())
+                                                    .roundToInt())
+                                            .coerceIn(0, list.lastIndex)
+                                    rt.perform { rt.state.reorder(a.id, dest) }
+                                },
+                            ) { change, d ->
+                                change.consume()
+                                dy += d.y
+                            }
+                        }
+                    Panel {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Identity(a, i, drag)
+                            if (n.sorting) {
+                                if (i > 0)
+                                    Tiny("上移") { rt.perform { rt.state.reorder(a.id, i - 1) } }
+                                if (i < list.lastIndex)
+                                    Tiny("下移") { rt.perform { rt.state.reorder(a.id, i + 1) } }
+                            } else
+                                Switch(
+                                    a.enabled,
+                                    { enabled ->
+                                        rt.perform {
+                                            if (!enabled) rt.client.cancelAccount(a.id)
+                                            rt.state.updateAccount(a.id) {
+                                                it.copy(enabled = enabled)
+                                            }
+                                            if (enabled) rt.client.refresh(a.id)
+                                        }
+                                    },
+                                )
+                        }
+                        if (!n.sorting) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AccountStatus(a)
+                                Spacer(Modifier.weight(1f))
+                                Hint(if (rt.web.isEditing(a.id)) "编辑中" else "空闲")
+                            }
+                            var reveal by remember(n.emails) { mutableStateOf(n.emails) }
                             Row(
+                                Modifier.fillMaxWidth()
+                                    .height(36.dp)
+                                    .background(
+                                        colors.surfaceContainerLowest,
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { reveal = !reveal }
+                                    .padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Identity(a, i, drag)
-                                if (n.sorting) {
-                                    if (i > 0)
-                                        Tiny("上移") { rt.perform { rt.state.reorder(a.id, i - 1) } }
-                                    if (i < list.lastIndex)
-                                        Tiny("下移") { rt.perform { rt.state.reorder(a.id, i + 1) } }
-                                } else
-                                    Switch(
-                                        a.enabled,
-                                        { enabled ->
-                                            rt.perform {
-                                                if (!enabled) rt.client.cancelAccount(a.id)
-                                                rt.state.updateAccount(a.id) {
-                                                    it.copy(enabled = enabled)
-                                                }
-                                                if (enabled) rt.client.refresh(a.id)
-                                            }
-                                        },
-                                    )
+                                Icon(Icons.Outlined.Email, null, Modifier.size(16.dp), tint = gray)
+                                Hint(
+                                    (if (reveal) a.email else a.maskedEmail).ifBlank { "未获取邮箱" },
+                                    Modifier.weight(1f),
+                                )
+                                Icon(
+                                    if (reveal) BridgeIcons.Visible else BridgeIcons.Hidden,
+                                    "邮箱",
+                                    Modifier.size(16.dp),
+                                    tint = gray,
+                                )
                             }
-                            if (!n.sorting) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    AccountStatus(a)
-                                    Spacer(Modifier.weight(1f))
-                                    Hint(if (rt.web.isEditing(a.id)) "编辑中" else "空闲")
-                                }
-                                var reveal by remember(n.emails) { mutableStateOf(n.emails) }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Row(
-                                    Modifier.fillMaxWidth()
-                                        .height(36.dp)
+                                    Modifier.weight(1f)
                                         .background(
                                             colors.surfaceContainerLowest,
                                             RoundedCornerShape(8.dp),
                                         )
-                                        .clickable { reveal = !reveal }
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        .clickable { n.calls(a.label) }
+                                        .padding(10.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Outlined.Email,
-                                        null,
-                                        Modifier.size(16.dp),
-                                        tint = gray,
-                                    )
-                                    Hint(
-                                        (if (reveal) a.email else a.maskedEmail).ifBlank {
-                                            "未获取邮箱"
-                                        },
-                                        Modifier.weight(1f),
-                                    )
-                                    Icon(
-                                        if (reveal) BridgeIcons.Visible else BridgeIcons.Hidden,
-                                        "邮箱",
-                                        Modifier.size(16.dp),
-                                        tint = gray,
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        Modifier.weight(1f)
-                                            .background(
-                                                colors.surfaceContainerLowest,
-                                                RoundedCornerShape(8.dp),
-                                            )
-                                            .clickable { n.calls(a.label) }
-                                            .padding(10.dp)
-                                    ) {
-                                        Hint("本周期调用", Modifier.weight(1f))
-                                        Text(
-                                            "${calls.count{it.matchesScope(targetAccountId=a.id)}} 次 ›",
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
-                                    }
+                                    Hint("本周期调用", Modifier.weight(1f))
                                     Text(
-                                        "模型额度 ›",
-                                        Modifier.background(
-                                                colors.primaryContainer,
-                                                RoundedCornerShape(8.dp),
-                                            )
-                                            .clickable { n.limits(a.id) }
-                                            .padding(10.dp),
-                                        color = accent,
-                                        fontSize = 12.sp,
+                                        "${cycle.byAccount[a.id] ?: 0} 次 ›",
+                                        style = MaterialTheme.typography.labelMedium,
                                     )
-                                    AccountMenu(rt, n, a)
                                 }
+                                Text(
+                                    "模型额度 ›",
+                                    Modifier.background(
+                                            colors.primaryContainer,
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                        .clickable { n.limits(a.id) }
+                                        .padding(10.dp),
+                                    color = accent,
+                                    fontSize = 12.sp,
+                                )
+                                AccountMenu(rt, n, a)
                             }
                         }
                     }

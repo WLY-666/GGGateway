@@ -2,7 +2,7 @@ param(
     [string]$Jdk = $env:JAVA_HOME,
     [string]$Gradle = "$PSScriptRoot\gradlew.bat",
     [string]$Destination = "$PSScriptRoot\build\release",
-    [string]$Version = '0.1.0',
+    [string]$Version = '0.1.1',
     [switch]$ImageOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -60,7 +60,8 @@ try {
 $base = @('--name','GGGateway','--app-version',$Version,'--vendor','GGGateway','--icon',$icon)
 Invoke-Checked $packager ($base + @('--type','app-image','--dest',$imageRoot,'--input',$stage,
     '--main-jar','GGGateway.jar','--main-class','com.gggateway.desktop.MainKt',
-    '--java-options','-Dfile.encoding=UTF-8','--add-modules','java.se,jdk.crypto.ec,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.zipfs,jdk.crypto.mscapi'))
+    '--java-options','-Dfile.encoding=UTF-8','--java-options',"-Dgg.version=$Version",
+    '--add-modules','java.se,jdk.crypto.ec,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.zipfs,jdk.crypto.mscapi'))
 Set-Content "$build\last-image.txt" $image -Encoding utf8
 Write-Output $image
 if ($ImageOnly) { return }

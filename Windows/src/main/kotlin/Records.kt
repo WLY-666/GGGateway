@@ -111,18 +111,22 @@ fun CallRow(r: InvocationRecord) {
 private fun seconds(v: Long?) = v?.let { "%.2f s".format(it / 1000.0) } ?: "—"
 
 @Composable
-private fun ListPanel(content: LazyListScope.() -> Unit) {
+internal fun ListPanel(gap: Int = 10, inset: Int = 0, content: LazyListScope.() -> Unit) {
     val scroll = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = scroll,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(vertical = inset.dp),
+            verticalArrangement = Arrangement.spacedBy(gap.dp),
             content = content,
         )
         VerticalScrollbar(
             rememberScrollbarAdapter(scroll),
-            Modifier.align(Alignment.CenterEnd).offset(x = 12.dp).width(6.dp).fillMaxHeight(),
+            Modifier.align(Alignment.CenterEnd)
+                .offset(x = if (LocalCompact.current) 8.dp else 12.dp)
+                .width(7.dp)
+                .fillMaxHeight(),
         )
     }
 }
@@ -165,14 +169,17 @@ fun History(rt: DesktopRuntime, n: Navigation) {
             Icon(Icons.Outlined.Delete, "清空当前分类", tint = gray)
         }
     }
-    val entries by rt.logs.latest.collectAsState()
-    val captured by rt.captures.summaries.collectAsState()
-    val calls = cycle(rt)
     var status by remember { mutableStateOf(0) }
     var order by remember { mutableStateOf(false) }
-    val q = n.filter
+    val inputQuery = n.filter
+    val q by
+        produceState(inputQuery.trim(), inputQuery) {
+            // Delay only typing. A clearing action should immediately restore the whole view.
+            if (inputQuery.isNotBlank()) delay(100)
+            value = inputQuery.trim()
+        }
     OutlinedTextField(
-        q,
+        inputQuery,
         { n.filter = it },
         Modifier.fillMaxWidth(),
         singleLine = true,
@@ -184,8 +191,20 @@ fun History(rt: DesktopRuntime, n: Navigation) {
     key(n.record) {
         when (n.record) {
             2 -> {
-                val logs =
-                    entries.asReversed().filter { "${it.category} ${it.message}".contains(q, true) }
+                val entries by rt.logs.latest.collectVisible()
+                val logs by
+                    produceState(entries.asReversed(), entries, q) {
+                        val source = entries.asReversed()
+                        value =
+                            if (q.isEmpty()) source
+                            else
+                                withContext(Dispatchers.Default) {
+                                    source.filter {
+                                        it.category.contains(q, true) ||
+                                            it.message.contains(q, true)
+                                    }
+                                }
+                    }
                 ListPanel {
                     items(logs, key = { it.id }) { l ->
                         Panel {
@@ -198,10 +217,21 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                 }
             }
             1 -> {
-                val items =
-                    captured.filter {
-                        "${it.model} ${it.accountLabel} ${it.invocationId} ${it.errorMessage}"
-                            .contains(q, true)
+                val captured by rt.captures.summaries.collectVisible()
+                val items by
+                    produceState(captured, captured, q) {
+                        val source = captured
+                        value =
+                            if (q.isEmpty()) source
+                            else
+                                withContext(Dispatchers.Default) {
+                                    source.filter {
+                                        it.model.contains(q, true) ||
+                                            it.accountLabel.contains(q, true) ||
+                                            it.invocationId?.contains(q, true) == true ||
+                                            it.errorMessage?.contains(q, true) == true
+                                    }
+                                }
                     }
                 if (items.isEmpty()) Panel { Hint("暂无匹配的记录。可在「设置 → 请求与响应」中开启本地记录。") }
                 ListPanel {
@@ -236,18 +266,20 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                 }
             }
             else -> {
-                val filtered =
-                    calls.filter {
-                        "${it.model} ${it.accountLabel} ${it.id} ${it.error}".contains(q, true)
+                val index by rt.cycle.collectVisible()
+                val report by
+                    produceState(CallReport.empty, index, q, status, order) {
+                        val data = index
+                        val search = q
+                        val filter = status
+                        val reverse = order
+                        value =
+                            withContext(Dispatchers.Default) {
+                                data.report(search, filter, reverse)
+                            }
                     }
-                val ok = filtered.count { it.status == InvocationStatus.SUCCESS }
-                val failures = filtered.size - ok
-                val rows =
-                    filtered
-                        .filter {
-                            status == 0 || (it.status == InvocationStatus.SUCCESS) == (status == 1)
-                        }
-                        .sortedBy { if (order) it.startedAt else -it.startedAt }
+                val ok = report.successes
+                val failures = report.matched - ok
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -257,7 +289,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                             .background(colors.surfaceVariant, RoundedCornerShape(10.dp))
                             .padding(2.dp)
                     ) {
-                        listOf("全部 ${filtered.size}", "成功 $ok", "失败 $failures").forEachIndexed {
+                        listOf("全部 ${report.matched}", "成功 $ok", "失败 $failures").forEachIndexed {
                             i,
                             s ->
                             Text(
@@ -291,53 +323,47 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                 }
                 ListPanel {
                     item {
-                        val cancelled = rows.count { it.status == InvocationStatus.CANCELLED }
-                        val success = rows.count { it.status == InvocationStatus.SUCCESS }
-                        val total = rows.size - cancelled
-                        val ttft = rows.mapNotNull { it.ttftMs }.average()
-                        val input = rows.sumOf { it.inputTotal ?: 0L }
-                        val output = rows.sumOf { it.outputTotal ?: 0L }
+                        val cancelled = report.cancelled
+                        val success = report.counts.success
+                        val total = report.counts.total - cancelled
+                        val input = report.input
+                        val output = report.output
                         fun pct(num: Long, den: Long) =
                             if (den == 0L) "—" else "%.1f%%".format(num * 100.0 / den)
-                        val speed =
-                            InvocationCounts.calculate(rows).averageSpeed?.let {
-                                "%.1f t/s".format(it)
-                            } ?: "—"
+                        val speed = report.counts.averageSpeed?.let { "%.1f t/s".format(it) } ?: "—"
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Metric(
                                 Modifier.weight(1f),
                                 "调用",
-                                "${rows.size} 次",
+                                "${report.counts.total} 次",
                                 "成功率 ${pct(success.toLong(),total.toLong())} · 取消 $cancelled",
                             )
                             Metric(
                                 Modifier.weight(1f),
                                 "平均首字",
-                                seconds(if (ttft.isNaN()) null else ttft.toLong()),
+                                seconds(report.latency),
                                 "生成均速 $speed",
                             )
                             Metric(
                                 Modifier.weight(1f),
                                 "输入 Token",
                                 ModelQuotaFormatting.compactTokens(input),
-                                "缓存命中 ${pct(rows.sumOf{it.cacheTokens},input)}",
+                                "缓存命中 ${pct(report.cached,input)}",
                             )
                             Metric(
                                 Modifier.weight(1f),
                                 "输出 Token",
                                 ModelQuotaFormatting.compactTokens(output),
-                                "含思考 ${pct(rows.sumOf{it.thinkingTokens},output)}",
+                                "含思考 ${pct(report.thinking,output)}",
                             )
                         }
                     }
-                    item { Hint("本额度周期 · 共 ${rows.size} 条") }
+                    item { Hint("本额度周期 · 共 ${report.counts.total} 条") }
                     item { TableHead() }
-                    rows
-                        .groupBy { stamp(it.startedAt).take(5) }
-                        .forEach { (date, records) ->
-                            item { Caption("$date      ${records.size} 条") }
-                            items(records, key = { it.id }) { Panel(padding = 5) { CallRow(it) } }
-                        }
+                    report.groups.forEach { (date, records) ->
+                        item { Caption("$date      ${records.size} 条") }
+                        items(records, key = { it.id }) { Panel(padding = 5) { CallRow(it) } }
+                    }
                 }
             }
         }
@@ -362,8 +388,8 @@ private fun quotaFile(save: Boolean): File? {
 
 @Composable
 fun Quotas(rt: DesktopRuntime, p: GatewayPreferences, initial: String? = null) {
-    val revision by rt.calls.revision.collectAsState()
-    val day by rt.day.collectAsState()
+    val revision by rt.calls.revision.collectVisible()
+    val day by rt.day.collectVisible()
     val caps by rt.quotas.state.collectAsState()
     var account by remember { mutableStateOf<String?>(initial) }
     var menu by remember { mutableStateOf(false) }
