@@ -1,157 +1,92 @@
-<p align="center">
-  <img src=".github/assets/AppIconRounded.png" alt="GG Gateway" width="96" />
-</p>
+# GGGateway Windows
 
-<h1 align="center">GG Gateway</h1>
+Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访问、局域网及 Cloudflare Tunnel。可独立运行，无需连接手机。
 
-<p align="center">
-  支持 iOS 与 Android 系统的 Google AI Studio 本地 API 网关
-</p>
+**v0.1.3**　[下载安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/SHA256SUMS.txt)
 
-<p align="center">
-  <strong>iOS 17.0+</strong> · <strong>Android 10+</strong> · <a href="LICENSE">GNU AGPL-3.0</a>
-</p>
+![Windows 桌面概览](docs/overview.png)
 
-GG Gateway 将手机本机的 Google AI Studio 网页登录态转换为标准的 **OpenAI / Gemini** 接口，支持本机、同局域网以及通过内置 Cloudflare Tunnel 的公网 HTTPS 调用。
+## 本版变化
 
----
+- 点击右上角的月亮或太阳切换明暗主题。最小化、最大化或还原、关闭按钮和导航共用一行。拖动空白区域移动窗口，双击可切换最大化。
+- 在概览的最近调用或记录列表中点击一行，查看账号、协议、首字延迟、生成速度、执行时间线及 Token 构成。进行中的调用自动更新用时，结束后显示最终耗时。缺少有效采样时以「—」显示。
+- 「查看请求与响应」仅提供已保存的正文。需要排障时，可在设置中开启「保存请求与响应」，排障后请关闭并清除相关记录。
 
-## 下载与安装
+![深色模式调用详情，使用演示数据](docs/details.png)
 
-前往 [GitHub Releases](../../releases)，在对应平台版本的 **Assets** 中下载安装包：
+## 安装与启动
 
-- **iOS**（需 iOS 17.0 及以上）：下载未签名 `.ipa`，使用 SideStore、Sideloadly、AltStore 或其他自签工具安装。
-- **Android**（需 Android 10 / API 29 及以上，且系统 WebView 支持基础网页消息能力）：下载已签名 `.apk` 直接安装即可。老旧系统 WebView 行为见下方[兼容说明](#android-webview-兼容说明)。
+- 安装版运行 `GGGateway-Windows-x64-Setup.exe`，使用开始菜单或桌面快捷方式启动。安装包尚未进行代码签名。
+- 免安装版把 `GGGateway-Windows-x64-Portable.zip` 完整解压，打开 `GGGateway\GGGateway.exe`。请保留同级的 app 和 runtime 文件夹。
+- 两种版本均内置 Java 21，共用当前 Windows 用户的本地数据。登录组件需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。旧版 Windows 10 可能需要单独安装。
+- 支持托盘时，关闭主窗口会让应用继续在后台运行。双击托盘图标恢复窗口。可从托盘菜单或「设置 → 关于」退出。更新前请先退出旧版。
+- 右键托盘图标可显示主窗口、启停网关或退出。使用 [Windows 原生 Unicode 菜单](https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-appendmenuw)显示中文。旧版右键菜单如果显示方框，最后一项是退出。
 
----
+## 显示和缩放
 
-## 快速上手
+默认跟随 Windows 显示缩放，并根据可用工作区选择起始窗口和界面大小。可以在「设置 → 通用 → 界面缩放」选用自动或 80% 至 200% 的固定档位。应用内缩放只影响主窗口。登录窗口使用 Windows 的[按显示器 DPI 缩放](https://learn.microsoft.com/zh-cn/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
 
-1. **添加账号**：打开「账号 → 添加账号」，通过「网页登录」完成 Google 登录，或使用「导入 Cookie」粘贴已导出的登录态。
-2. **启动服务**：在「概览」页点击启动按钮，等待服务进入「运行中」状态。
-3. **复制地址与密钥**：
-   - **同机调用**：在「概览」页直接复制 `Base URL`（默认 `http://127.0.0.1:18080`）与 `API Key`。
-   - **局域网设备调用**：先在「设置 → 服务与接入」开启「允许局域网访问」，再回到「概览」页复制「局域网地址」与 `API Key`。
-   - **公网访问**：在 Cloudflare 后台创建 Tunnel 并将公网域名指向 `http://127.0.0.1:18080`，在「设置 → 服务与接入 → Cloudflare Tunnel」粘贴 Token 或完整 `cloudflared` 安装命令并开启隧道，连接成功后在「概览」页复制「公网地址」与 `API Key`。
-4. **配置客户端**：参照下表在客户端填入对应格式的 Base URL 与 API Key，拉取模型列表即可调用。
+| 快捷键 | 操作 |
+| --- | --- |
+| Ctrl 加 + 或 = | 放大一档 |
+| Ctrl 加 − | 缩小一档 |
+| Ctrl 加 0 | 恢复自动缩放 |
 
-### 本地接口速查
+数字小键盘的加、减和 0 也可用。小窗口会收紧导航和间距，并在必要时暂时降低显示比例。放大窗口即可恢复所选比例。正常退出会把窗口大小、最大化状态和缩放偏好写入 `%LOCALAPPDATA%\GGGateway\desktop.json`。独立的账号配置文件保持不变。
 
-默认端口为 `18080`（可在「设置」中自定义），鉴权支持 `Authorization: Bearer <API Key>`、`x-api-key: <API Key>`、`x-goog-api-key: <API Key>` 或查询参数 `?key=<API Key>`。
+## 第一次使用
 
-| 协议 | 模型列表 | 对话 / 生成接口 | 常见客户端 Base URL 填法 |
-| --- | --- | --- | --- |
-| **OpenAI** | `GET /v1/models` | `POST /v1/chat/completions` | `http://<地址>:<端口>/v1` |
-| **Gemini 原生** | `GET /v1beta/models` | `POST /v1beta/models/{model}:generateContent`<br>`POST /v1beta/models/{model}:streamGenerateContent` | `http://<地址>:<端口>` |
+1. 在「概览」选择「添加账号 → 网页登录」，在弹出的独立窗口登录自己的 Google 账号。出现「已检测到 Google 登录状态」后点击「完成登录」即可保存。即使停留在设置住址等可选页面，也无需进入 AI Studio。若 Google 要求身份验证，请先完成验证。也可自行导入本人已有的 Cookie。请勿把登录信息发给他人。
+2. 点击 Base URL 右侧的星形播放按钮启动服务。再次点击可停止。右上角显示服务状态。模型目录可以复制模型 ID。
+3. 在对话客户端选择协议并填入下表中的地址，复制概览页的 API Key。使用自定义端口时以应用显示为准。
+4. 选择一个可用模型并完成一次对话。在「记录」检查响应状态与耗时。获取模型列表本身不能证明登录或对话成功。
 
-模型 ID 统一带 `pg-` 前缀（拉取模型列表即可获取）；支持思考等级的模型也可直接在名称后追加 `-minimal` / `-low` / `-medium` / `-high` / `-xhigh` 后缀切换思考等级。
+| 协议 | Base URL | 对话路径 |
+| --- | --- | --- |
+| OpenAI | `http://127.0.0.1:18080/v1` | `/v1/chat/completions` |
+| Gemini | `http://127.0.0.1:18080` | `/v1beta/models/{model}:generateContent` 或 `:streamGenerateContent` |
 
----
+## 工作区
 
-## 核心特性
+- **概览** 左侧显示服务地址、端口、密钥和用量，右侧管理账号池与远程接入。下方表格可点击查看调用详情。
+- **账号** 可切换粘性或轮询调度，拖动序号或用排序按钮调整顺位。重新登录同一个账号条目会延续用量统计。不同账号请分别添加。配额按太平洋时间的自然日统计，剩余次数是本机估算。
+- **记录** 可检索调用、请求与响应和本次运行日志。请求与响应留存默认关闭。开启后可能在本机保存敏感对话内容。
+- **设置** 提供服务接入、后台运行、重试、配额上限、数据留存和外观选项。修改网络设置后点击保存，运行中的网关将重启。
 
-- **双协议兼容**
-  - 同时提供 OpenAI Chat Completions 与 Gemini 原生接口，共享同一套本地端口、鉴权与账号调度。
-  - 支持流式 / 非流式响应、函数工具调用、图片多模态输入、模型内置 Google 搜索、思考等级控制以及长输出自动续写。
-- **双签名模式**
-  - **轻量 WAA 桥接（默认）**：仅在极简空壳 WebView 中运行官方 WAA 签名脚本，免加载完整 AI Studio 网页，启动快、内存占用低。
-  - **完整网页兼容**：在后台加载完整 AI Studio 网页并挂钩签名，轻量模式出现异常时可在设置中切回兜底。
-- **多账号池与自动调度**
-  - 支持网页登录与 Cookie 导入（浏览器导出的 JSON 数组、键值对 JSON、原始 HTTP Cookie 请求头，Android 端另支持 Netscape 文件）。
-  - 支持粘性调度 / 轮询调度、拖拽调整顺位、模型级与账号级冷却、失败自动重试与自动切号，以及按账号等级自动合并可调度模型目录。
-- **每日额度追踪**
-  - 按太平洋时间零点周期统计各模型在单账号与全池的调用次数、Token 消耗及剩余次数，支持自定义或通过 JSON 导入导出配额上限。
-- **移动端后台保活**
-  - **iOS**：支持无声音频、画中画与定位服务三种后台保活方式，默认使用无声音频。
-  - **Android**：默认仅基于前台服务维持后台运行，建议在「设置 → 后台运行」配置忽略电池优化与悬浮窗保活。
-- **内置 Cloudflare Tunnel 公网隧道**
-  - 原生内置 Cloudflare Named Tunnel 客户端，支持直接粘贴 Token 或完整安装命令，可配置 1–4 条连接，支持切网自动重连与流式心跳保活。
-  - 默认关闭，开启时强制要求配置 API Key。
-- **本地观测与排障**
-  - 可记录运行日志、调用记录，以及可选的原始请求与响应报文。
+账号和记录列表只加载可见区域附近的行。三个页面共用本周期的统计，搜索与分组在后台运行。最小化或收起到托盘后，界面暂停倒计时与记录列表更新，已启动的网关照常运行。
 
----
+首次启动只开放本机。需要其他设备调用时，在「设置 → 服务与接入」中单独启用局域网或 Cloudflare Tunnel。局域网使用明文 HTTP，只在可信网络中启用。公网接入需要自备 Cloudflare Named Tunnel 并将其域名指向本机监听地址。两种远程接入都需要 API Key。不要公开密钥或 Tunnel Token。
 
-## Android WebView 兼容说明
+## 账号数据与限制
 
-Android 端会根据设备当前系统 WebView 能力自动降级，无需手动配置：
+配置保存在 `%LOCALAPPDATA%\GGGateway`，由 Windows DPAPI 保护。各账号使用独立的 WebView2 数据目录，记录和日志单独保存在该用户目录下。免安装版不会把登录数据保存到 ZIP 所在目录。不要分享或提交本地数据目录。
 
-- **支持 `MULTI_PROFILE` 的较新系统 WebView**：各账号使用完全独立的 WebView 存储，支持全部功能（完整网页模式另需 `DOCUMENT_START_SCRIPT`）。
-- **缺少 `MULTI_PROFILE` 但支持 `GET_COOKIE_INFO` 的旧版 WebView**：自动使用轻量 WAA 桥接，支持逐个网页登录或导入 Cookie，登录态按账号独立加密保存并支持多账号调度。
-- **仅提供普通 `CookieManager` 的更老 WebView**：自动使用轻量 WAA 桥接，支持逐个网页登录（登录完成后从内置浏览器提取 Cookie 存入独立账号存储并清理默认浏览器）或导入 Cookie 参与多账号调度。
-- **不支持 `WEB_MESSAGE_LISTENER`**：请先更新系统 WebView；可通过 `adb shell dumpsys webviewupdate` 查看当前生效的 WebView 包名与版本。
+保存账号只检查独立登录窗口中的 Google 登录状态。实际获取模型与对话仍需该账号具备 AI Studio 使用权限。网关运行时会在保存后单独刷新该账号的模型目录。
 
----
+Windows 版使用原项目的完整网页模式。Google 可能限制内嵌登录。系统浏览器入口打开 Google 账号页，目前没有将外部浏览器授权自动交回本应用的流程。若内置登录不成功，可以选择自行导入已有登录状态。登录或调用受限时请检查账号权限、网络和运行日志。
 
-## 项目结构
+登录窗口提供「重新打开登录页」和「用默认浏览器打开」。遇到超时或跳转受限时，账号资料目录下的 `login-navigation.log` 只记录时间与固定事件类别。
 
-```text
-.
-├── iOS/                 # SwiftUI 原生 iOS 工程（XcodeGen + XCTest）
-├── Android/             # Kotlin + Jetpack Compose 原生 Android 工程（gateway + app）
-├── shared/              # 双端共享资源（应用图标、完整网页挂钩脚本、默认站点 Key）
-├── .github/workflows/   # 双端自动化测试与按标签发布工作流（ios-v* / android-v*）
-└── LICENSE              # GNU AGPL-3.0 协议
+## 从源码构建
+
+请在 Windows x64 上从完整仓库构建。构建使用 Gradle Wrapper、JDK 21 或 24、.NET SDK 和 WiX 3.14。使用 x64 OpenJDK 21 打包，将 WiX 的 candle.exe 和 light.exe 所在目录加入 PATH。无需 Android SDK。
+
+```powershell
+dotnet build .\WebHost -c Release
+.\gradlew.bat test
+.\package.ps1 -Jdk 'C:\Tools\jdk-21' -Destination '.\outputs'
 ```
 
----
+只要应用目录时添加 `-ImageOnly`。使用 `build\last-image.txt` 定位生成的目录。桌面客户端、网关核心与资源位于 `src/main`。WebHost 通过子进程管道与本机客户端通信。
 
-## 本地构建
+## 验证范围
 
-### iOS
+在 Windows 11 x64 上完成启动、窗口导航、网关启停和无效密钥拒绝检查。独立测试覆盖加密配置、IPv4 访问控制、服务重启和两个隔离的 WebView2 测试配置。当前机器的 IPv6 回环连接被系统拒绝，测试会在系统拒绝连接时跳过对应的 `::1` 用例。
 
-环境要求：macOS、Xcode 16+ 与 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
+登录回归测试使用独立 WebView2 空白页与模拟数据，覆盖未登录、已登录和登录失效三种状态。托盘测试检查菜单项中文、状态切换、显示主窗口回调及退出后图标清理。未使用个人账号自动登录。
 
-```sh
-cd iOS
-xcodegen generate --spec project.yml
-```
+桌面测试可单独运行 `gradlew.bat test --tests "com.gggateway.desktop.*"`。测试用合成数据验证 100 个账号和 1 万条记录的统计、检索与排序，使用离屏渲染检查小窗口、明暗主题、100% 至 200% 的不同像素密度及滚轮输入。预览图位于 `build\previews`。上述渲染测试未覆盖不同物理显示器之间拖动窗口的情况。
 
-生成 `GGGateway.xcodeproj` 后即可在 Xcode 中打开运行，或使用命令行构建并打包未签名 `.ipa`：
+Windows 10 实机、完整安装及卸载流程、真实 Google 账号的流式与非流式对话、跨设备局域网调用和真实公网隧道仍需验证。未配置真实隧道时，现有隧道测试不会发起真实公网对话。
 
-```sh
-xcodebuild \
-  -project GGGateway.xcodeproj \
-  -scheme GGGateway \
-  -configuration Release \
-  -sdk iphoneos \
-  -destination "generic/platform=iOS" \
-  -derivedDataPath build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGN_IDENTITY="" \
-  DEVELOPMENT_TEAM="" \
-  build
-
-rm -rf build/Payload build/GGGateway-iOS.ipa
-mkdir -p build/Payload
-cp -R build/DerivedData/Build/Products/Release-iphoneos/GGGateway.app build/Payload/
-(cd build && zip -qry GGGateway-iOS.ipa Payload)
-```
-
-- 产物路径：`iOS/build/GGGateway-iOS.ipa`。
-- `Debug` 配置使用 `com.gggateway.app.dev`，显示名为 `GG Gateway Dev`，可与正式版 `com.gggateway.app`（`GG Gateway`）同机共存。
-
-### Android
-
-环境要求：JDK 17、Android SDK 36、Build Tools 35.0.0。
-
-```sh
-cd Android
-./gradlew :gateway:test :app:assembleDebug
-```
-
-- `Debug` 产物位于 `Android/app/build/outputs/apk/debug/app-debug.apk`，包名为 `com.gggateway.app.dev`，显示名为 `GG Gateway Dev`，可与正式版 `com.gggateway.app`（`GG Gateway`）同机共存、数据完全隔离。
-- 构建正式签名包时，配置 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四个环境变量后执行 `./gradlew :app:assembleRelease`。
-
----
-
-## 隐私、安全与声明
-
-- **默认本机运行**：默认仅监听本机回环地址，可选开启局域网访问或自建 Cloudflare Tunnel。未开启隧道时所有流量均不经过第三方服务器，上游请求均直接发往 Google 官方域名。
-- **本地安全存储**：账号凭据与 Cookie 使用系统级安全存储加密保存；日志与请求头会自动隐去密钥和 Cookie，原始报文保存默认关闭，所有数据仅留在设备本地。
-- **免责声明**：本项目为独立开源工具，与 Google 无任何关联。本项目仅供个人学习、研究与本地开发测试使用，使用前请确保遵守 Google AI Studio 相关服务条款及所在地区的法律法规。
-
-## 开源协议
-
-本项目采用 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE) 开源协议。
+本项目基于 [GoldenglowMeow/GGGateway](https://github.com/GoldenglowMeow/GGGateway) 移植，主分支仅维护 Windows 版，沿用 [AGPL-3.0 许可](LICENSE)。

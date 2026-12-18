@@ -1,5 +1,12 @@
+.gradle/
+.kotlin/
+.idea/
+.vscode/
+build/
+**/bin/
+**/obj/
+*.iml
+*.user
 /local/
-.xtool/
-.xtoolsdk/
-.swiftpm/
-.DS_Store
+/work/
+/outputs/
