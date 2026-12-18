@@ -59,44 +59,98 @@ fun TableHead() {
 }
 
 @Composable
-fun CallRow(r: InvocationRecord, n: Navigation) {
-    Column(
-        Modifier.fillMaxWidth().clickable { n.openCall(r) },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+fun CallRow(
+    r: InvocationRecord,
+    n: Navigation,
+    calls: InvocationStore? = null,
+    standalone: Boolean = false,
+) {
+    val shape = RoundedCornerShape(if (standalone) 12.dp else 8.dp)
+    val background =
+        if (standalone)
+            Modifier.background(colors.surface, shape).border(1.dp, colors.outlineVariant, shape)
+        else Modifier
+    Row(
+        Modifier.fillMaxWidth()
+            .then(background)
+            .clip(shape)
+            .clickable { n.openCall(r) }
+            .heightIn(min = if (standalone) 48.dp else 40.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Hint(stamp(r.startedAt), Modifier.weight(1.25f))
-            Box(Modifier.weight(.85f)) {
-                Chip(
-                    r.httpStatus?.toString() ?: r.status.label,
-                    if (r.status == InvocationStatus.SUCCESS) positive()
-                    else if (r.status == InvocationStatus.ACTIVE) accent else red,
-                )
+        val compact = LocalCompact.current
+        val stamp =
+            remember(r.startedAt, compact, standalone) {
+                stamp(r.startedAt).let { if (compact && standalone) it.takeLast(8) else it }
             }
-            Text(
-                r.model.ifBlank { r.path },
-                Modifier.weight(2.1f),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Cell(stamp, Modifier.weight(1.25f))
+        Box(Modifier.weight(.85f)) {
+            Chip(
+                r.httpStatus?.toString() ?: r.status.label,
+                if (r.status == InvocationStatus.SUCCESS) positive()
+                else if (r.status == InvocationStatus.ACTIVE) accent else red,
             )
-            Text(
-                r.accountLabel.ifBlank { "—" },
-                Modifier.weight(1.25f),
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Hint("${r.inputTotal?:"—"} / ${r.outputTotal?:"—"}", Modifier.weight(1.5f))
-            Hint(seconds(r.ttftMs), Modifier.weight(.88f))
-            Hint(elapsedLabel(r), Modifier.weight(.8f))
         }
-        HorizontalDivider()
+        Text(
+            r.model.ifBlank { r.path },
+            Modifier.weight(2.1f),
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            r.accountLabel.ifBlank { "—" },
+            Modifier.weight(1.25f),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TokenCell(r, calls, Modifier.weight(1.5f))
+        Cell(remember(r.ttftMs) { seconds(r.ttftMs) }, Modifier.weight(.88f))
+        ElapsedCell(r, Modifier.weight(.8f))
     }
+}
+
+@Composable
+private fun Cell(label: String, modifier: Modifier) {
+    Text(
+        label,
+        modifier,
+        style = MaterialTheme.typography.bodySmall,
+        color = gray,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+// Keep token-only streaming updates local to visible cells. Final totals come from finish().
+@Composable
+private fun TokenCell(r: InvocationRecord, calls: InvocationStore?, modifier: Modifier) {
+    val current =
+        if (r.status == InvocationStatus.ACTIVE && calls != null && LocalForeground.current) {
+            val live by
+                produceState(r, r.id, calls) {
+                    calls.visible.collect { rows ->
+                        val latest = rows[r.id]
+                        if (
+                            latest != null &&
+                                (latest.inputTotal != value.inputTotal ||
+                                    latest.outputTotal != value.outputTotal)
+                        )
+                            value = latest
+                        delay(200)
+                    }
+                }
+            live
+        } else r
+    Cell("${current.inputTotal?:"—"} / ${current.outputTotal?:"—"}", modifier)
+}
+
+@Composable
+private fun ElapsedCell(r: InvocationRecord, modifier: Modifier) {
+    Cell(elapsedLabel(r), modifier)
 }
 
 internal fun seconds(v: Long?) = v?.let { "%.2f s".format(it / 1000.0) } ?: "—"
@@ -350,10 +404,16 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                         }
                     }
                     item { Hint("本额度周期 · 共 ${report.counts.total} 条") }
-                    item { TableHead() }
                     report.groups.forEach { (date, records) ->
-                        item { Caption("$date      ${records.size} 条") }
-                        items(records, key = { it.id }) { Panel(padding = 5) { CallRow(it, n) } }
+                        item(key = "date-$date", contentType = "heading") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Caption("$date   ·   ${records.size} 条")
+                                TableHead()
+                            }
+                        }
+                        items(records, key = { it.id }, contentType = { "call" }) {
+                            CallRow(it, n, rt.calls, standalone = true)
+                        }
                     }
                 }
             }

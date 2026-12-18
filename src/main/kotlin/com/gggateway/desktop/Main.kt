@@ -1,7 +1,5 @@
 package com.gggateway.desktop
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -16,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -27,7 +24,6 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import com.gggateway.app.*
 import com.gggateway.gateway.*
-import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -39,6 +35,7 @@ import javax.imageio.ImageIO
 import javax.swing.JOptionPane
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 
 private val timeFormat =
     DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
@@ -195,7 +192,12 @@ class Navigation {
     }
 }
 
+internal fun desktopRendering() {
+    System.getProperties().putIfAbsent("compose.scrolling.smooth.enabled", "false")
+}
+
 fun main() {
+    desktopRendering()
     val root = File(System.getenv("LOCALAPPDATA"), "GGGateway").apply { mkdirs() }
     val lockFile = RandomAccessFile(root.resolve("instance.lock"), "rw")
     val lock = lockFile.channel.tryLock()
@@ -221,7 +223,7 @@ fun main() {
     val displayFile = root.resolve("desktop.json")
     val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.size
     var layout = DisplayOptions.load(displayFile).within(area)
-    val scale = DisplayScale(layout.zoom, recommendedZoom(area))
+    val scale = DisplayScale(layout.zoom)
     try {
         application(exitProcessOnExit = false) {
             var visible by remember { mutableStateOf(true) }
@@ -238,12 +240,17 @@ fun main() {
                     position = WindowPosition(Alignment.Center),
                 )
             LaunchedEffect(windowState) {
-                snapshotFlow { windowState.placement to windowState.size }
-                    .collect { (mode, size) ->
+                snapshotFlow {
+                        Triple(windowState.placement, windowState.size, windowState.isMinimized)
+                    }
+                    .collectLatest { (mode, size, minimized) ->
+                        if (minimized) return@collectLatest
+                        if (mode == WindowPlacement.Floating) delay(120)
                         if (
                             mode == WindowPlacement.Floating &&
                                 size.isSpecified &&
-                                !windowState.isMinimized
+                                size.width.value >= 1 &&
+                                size.height.value >= 1
                         )
                             layout =
                                 layout.copy(
@@ -277,8 +284,8 @@ fun main() {
                 onPreviewKeyEvent = scale::shortcut,
             ) {
                 DisposableEffect(window) {
-                    window.minimumSize = Dimension(minOf(760, area.width), minOf(510, area.height))
-                    onDispose {}
+                    val cleanup = installWorkArea(window)
+                    onDispose { cleanup() }
                 }
                 LaunchedEffect(activation) {
                     if (activation > 0) {
@@ -379,10 +386,13 @@ fun App(
                             val active = n.tab == i
                             val color = if (active) accent else gray
                             val highlight = colors.primaryContainer
-                            val selection = animateFloatAsState(if (active) 1f else 0f, tween(130))
+
                             Row(
                                 Modifier.clip(CircleShape)
-                                    .drawBehind { drawRect(highlight, alpha = selection.value) }
+                                    .background(
+                                        if (active) highlight
+                                        else androidx.compose.ui.graphics.Color.Transparent
+                                    )
                                     .clickable { n.go(i) }
                                     .padding(
                                         horizontal = if (compact) 9.dp else 16.dp,

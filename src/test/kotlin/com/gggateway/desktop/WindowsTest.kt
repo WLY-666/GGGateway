@@ -23,6 +23,33 @@ import kotlinx.serialization.json.*
 import org.junit.Assume.assumeTrue
 
 class WindowsTest {
+    @Test
+    fun missingIdentityIsOnlyFilledForSameProfileAndRevision() = runBlocking {
+        val a = Account(signedIn = true, label = "账号 3", successes = 9)
+        val other = Account(signedIn = true)
+        val state = GatewayState(GatewayPreferences(accounts = listOf(a, other))) {}
+        for (stale in
+            listOf(
+                a.copy(revision = "old"),
+                a.copy(profileId = "other"),
+                a.copy(authUser = 1),
+            )) state.fillMissingEmail(stale, "wrong@example.org")
+        for (bad in
+            listOf(
+                "",
+                "no-email",
+                "a@example.org b@example.org",
+                "***@example.org",
+                "bot@system.gserviceaccount.com",
+            )) state.fillMissingEmail(a, bad)
+        assertEquals(a, state.account(a.id))
+        state.fillMissingEmail(a, "  account3@example.org  ")
+        state.fillMissingEmail(a, "different@example.org")
+        assertEquals(a.copy(email = "account3@example.org"), state.account(a.id))
+        assertEquals(other, state.account(other.id))
+        assertFalse(state.account(a.id)!!.maskedEmail.contains("account3"))
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun trayRestoresHiddenAppAndRemovesIconOnExit() {
@@ -117,6 +144,8 @@ class WindowsTest {
                 }
                 // This WebView never navigates or sends the synthetic data to any server.
                 assertFalse(detected())
+                val noProfile = web.exchange(command("profile") { put("index", 0) })
+                assertEquals("", noProfile.getValue("email").jsonPrimitive.content)
                 setCookie("GG_TEST")
                 assertFalse(detected())
                 for (name in listOf("SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID")) {

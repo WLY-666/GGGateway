@@ -14,13 +14,14 @@ import com.gggateway.gateway.*
 import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
 
 internal fun elapsedMs(r: InvocationRecord, now: Long): Long? =
     if (r.status == InvocationStatus.ACTIVE) (now - r.startedAt).coerceAtLeast(0) else r.durationMs
 
 @Composable
 internal fun elapsedLabel(r: InvocationRecord): String {
-    if (r.status != InvocationStatus.ACTIVE) return seconds(r.durationMs)
+    if (r.status != InvocationStatus.ACTIVE) return remember(r.durationMs) { seconds(r.durationMs) }
     val foreground = LocalForeground.current
     val time by
         produceState(System.currentTimeMillis(), r.id, foreground) {
@@ -65,14 +66,24 @@ private fun Payload(rt: DesktopRuntime, id: String?) {
 
 @Composable
 internal fun CallDetails(rt: DesktopRuntime, initial: InvocationRecord) {
-    val visible by rt.calls.visible.collectVisible()
-    val revision by rt.calls.revision.collectVisible()
-    val live = visible[initial.id]
-    val saved by
-        produceState(initial, initial.id, revision, live == null) {
-            if (live == null) rt.calls.detail(initial.id)?.let { value = it } else value = live
+    val foreground = LocalForeground.current
+    val r by
+        produceState(initial, initial.id, foreground) {
+            if (!foreground) return@produceState
+            val current = rt.calls.visible.value[initial.id] ?: rt.calls.detail(initial.id) ?: value
+            value = current
+            if (current.status == InvocationStatus.ACTIVE) {
+                rt.calls.visible
+                    .map { it[initial.id] }
+                    .distinctUntilChanged()
+                    .first { next ->
+                        val updated = next ?: rt.calls.detail(initial.id)
+                        if (updated != null) value = updated
+                        if (updated?.status == InvocationStatus.ACTIVE) delay(150)
+                        updated?.status != InvocationStatus.ACTIVE
+                    }
+            }
         }
-    val r = live ?: saved
     val tone =
         when (r.status) {
             InvocationStatus.SUCCESS -> positive()

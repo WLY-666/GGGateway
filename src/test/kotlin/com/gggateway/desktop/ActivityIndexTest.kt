@@ -7,6 +7,46 @@ import kotlinx.coroutines.runBlocking
 
 class ActivityIndexTest {
     @Test
+    fun streamFramesDoNotInvalidateHistory() {
+        val r = InvocationRecord(status = InvocationStatus.ACTIVE, accountId = "A")
+        fun signature(row: InvocationRecord) = mapOf(row.id to row).activeRows()
+        val initial = signature(r)
+        repeat(1000) { i ->
+            val frame =
+                r.copy(
+                    durationMs = i.toLong(),
+                    outputTokens = i.toLong(),
+                    events = listOf(InvocationEvent(i.toLong(), "stream")),
+                )
+            assertEquals(initial, signature(frame))
+        }
+        assertNotEquals(initial, signature(r.copy(ttftMs = 300)))
+        assertNotEquals(initial, signature(r.copy(accountId = "B")))
+        assertNotEquals(initial, signature(r.copy(status = InvocationStatus.SUCCESS)))
+    }
+
+    @Test
+    fun groupAcrossMidnightInEitherDirection() = runBlocking {
+        val start =
+            java.time.LocalDate.now()
+                .atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        val index =
+            CycleIndex(
+                listOf(InvocationRecord(startedAt = start), InvocationRecord(startedAt = start - 1))
+            )
+        for (reverse in listOf(false, true)) {
+            val report = index.report("", 0, reverse)
+            assertEquals(2, report.groups.size)
+            assertEquals(
+                if (reverse) index.records.reversed() else index.records,
+                report.groups.values.flatten(),
+            )
+        }
+    }
+
+    @Test
     fun countOncePerAccountAfterRetries() {
         val records =
             listOf(

@@ -62,6 +62,31 @@ internal fun command(action: String, data: JsonObjectBuilder.() -> Unit = {}) = 
 
 private fun JsonObject.str(name: String) = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
+internal fun accountEmail(value: String): String =
+    value
+        .trim()
+        .takeIf {
+            it.length <= 160 &&
+                it.matches(Regex("""[^\s@*]+@[^\s@*]+\.[^\s@*]+""")) &&
+                !it.endsWith(".gserviceaccount.com", ignoreCase = true)
+        }
+        .orEmpty()
+
+internal suspend fun GatewayState.fillMissingEmail(account: Account, value: String) {
+    val email = accountEmail(value)
+    if (email.isBlank() || account.email.isNotBlank()) return
+    updateAccount(account.id, account.revision) {
+        if (
+            it.profileId == account.profileId &&
+                it.authUser == account.authUser &&
+                it.signedIn &&
+                it.email.isBlank()
+        )
+            it.copy(email = email)
+        else it
+    }
+}
+
 internal class WebSession(executable: File, profiles: File, profile: String) : AutoCloseable {
     private val process =
         ProcessBuilder(
@@ -149,7 +174,38 @@ class DesktopSessions(private val state: GatewayState, root: File, private val e
 
     override suspend fun material(account: Account): SessionMaterial {
         requireLive(account)
-        return materialOf(account, session(account).exchange(command("material")))
+        val reply = session(account).exchange(command("material"))
+        rememberIdentity(account, reply)
+        return materialOf(account, reply)
+    }
+
+    private suspend fun rememberIdentity(account: Account, reply: JsonObject) {
+        if (account.email.isNotBlank()) return
+        val meta = reply["meta"] as? JsonObject ?: return
+        if (meta.str("authuser").toIntOrNull() != account.authUser) return
+        try {
+            state.fillMissingEmail(account, meta.str("email"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Optional display metadata must never break a model request.
+        }
+    }
+
+    suspend fun refreshEmail(account: Account) {
+        requireLive(account)
+        require(editing.add(account.id)) { "请先完成当前账号操作。" }
+        try {
+            require(state.matches(account)) { "账号已更改，请重试。" }
+            val reply =
+                session(account).exchange(command("profile") { put("index", account.authUser) })
+            state.fillMissingEmail(account, reply.str("email"))
+            require(state.matches(account) && !state.account(account.id)?.email.isNullOrBlank()) {
+                "未能确认邮箱。请检查网络或重新登录此账号。"
+            }
+        } finally {
+            editing.remove(account.id)
+        }
     }
 
     override suspend fun sign(
@@ -172,6 +228,7 @@ class DesktopSessions(private val state: GatewayState, root: File, private val e
         val proof =
             (reply["meta"] as? JsonObject)?.str("proof")?.takeIf { it.startsWith("!") }
                 ?: throw GatewayFailure(502, "AI Studio 会话未就绪。")
+        rememberIdentity(account, reply)
         return SignedRequest(proof, materialOf(account, reply))
     }
 
@@ -214,7 +271,7 @@ class DesktopSessions(private val state: GatewayState, root: File, private val e
             val reply = web.exchange(command(if (rows == null) "login" else "material"))
             val auth = materialOf(a, reply)
             require(auth.hasLogin) { "未检测到有效登录，请重新登录。" }
-            val email = (reply["meta"] as? JsonObject)?.str("email").orEmpty()
+            val email = accountEmail((reply["meta"] as? JsonObject)?.str("email").orEmpty())
             val updated = a.copy(email = email, authUser = auth.authUser)
             state.update { prefs ->
                 if (previous == null) prefs.copy(accounts = prefs.accounts + updated)

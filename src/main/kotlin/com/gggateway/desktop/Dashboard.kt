@@ -329,7 +329,7 @@ fun Overview(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation, phase: Ga
                 Box(Modifier.fillMaxWidth().height(62.dp), contentAlignment = Alignment.Center) {
                     Hint("暂无调用记录")
                 }
-            cycle.recent.forEach { r -> key(r.id) { CallRow(r, n) } }
+            cycle.recent.forEach { r -> key(r.id) { CallRow(r, n, rt.calls) } }
         }
     }
 }

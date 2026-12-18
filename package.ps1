@@ -2,7 +2,7 @@ param(
     [string]$Jdk = $env:JAVA_HOME,
     [string]$Gradle = "$PSScriptRoot\gradlew.bat",
     [string]$Destination = "$PSScriptRoot\build\release",
-    [string]$Version = '0.1.3',
+    [string]$Version = '0.1.6',
     [switch]$ImageOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -18,9 +18,10 @@ $build = Join-Path $PSScriptRoot 'build'
 $stage = Join-Path $build 'stage'
 $imageRoot = Join-Path $build ("image-"+[guid]::NewGuid())
 $image = Join-Path $imageRoot 'GGGateway'
-Invoke-Checked $Gradle @('-p',$PSScriptRoot,'stage','--console=plain')
+# Run Sync on every package build so previous docs and WebHost files cannot leak into it.
+Invoke-Checked $Gradle @('-p',$PSScriptRoot,'stage','--rerun','--console=plain')
 Invoke-Checked 'dotnet' @('build',"$PSScriptRoot\WebHost",'-c','Release')
-New-Item -ItemType Directory -Force $Destination,$imageRoot,"$stage\web" | Out-Null
+New-Item -ItemType Directory -Force $Destination,$imageRoot,"$stage\web","$stage\docs" | Out-Null
 $hostDir = "$PSScriptRoot\WebHost\bin\Release\net48"
 foreach($name in 'GGWeb.exe','GGWeb.exe.config','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','playground-hook.js') {
     Copy-Item -LiteralPath "$hostDir\$name" -Destination "$stage\web"
@@ -32,7 +33,8 @@ Copy-Item "$packageDir\LICENSE.txt","$packageDir\NOTICE.txt" -Destination "$stag
 Copy-Item "$PSScriptRoot\LICENSE" -Destination "$stage\LICENSE.txt"
 if(Test-Path "$PSScriptRoot\README.md") {Copy-Item "$PSScriptRoot\README.md" -Destination "$stage\Windows.md"}
 
-Copy-Item -LiteralPath "$PSScriptRoot\docs" -Destination "$stage\docs" -Recurse -Force
+Copy-Item -LiteralPath "$PSScriptRoot\CHANGELOG.md" -Destination "$stage\CHANGELOG.md"
+Get-ChildItem -LiteralPath "$PSScriptRoot\docs" | Copy-Item -Destination "$stage\docs" -Recurse -Force
 # Encode the application artwork as a multi-size Windows icon.
 Add-Type -AssemblyName System.Drawing
 $icon = "$build\GGGateway.ico"

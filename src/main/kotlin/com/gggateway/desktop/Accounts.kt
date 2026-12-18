@@ -337,6 +337,7 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
                                 Spacer(Modifier.weight(1f))
                                 Hint(if (rt.web.isEditing(a.id)) "编辑中" else "空闲")
                             }
+                            var refreshing by remember(a.profileId) { mutableStateOf(false) }
                             var reveal by remember(n.emails) { mutableStateOf(n.emails) }
                             Row(
                                 Modifier.fillMaxWidth()
@@ -345,18 +346,33 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
                                         colors.surfaceContainerLowest,
                                         RoundedCornerShape(8.dp),
                                     )
-                                    .clickable { reveal = !reveal }
+                                    .clickable(enabled = !refreshing) {
+                                        if (a.email.isBlank() && a.signedIn) {
+                                            refreshing = true
+                                            rt.perform("已补全邮箱，点击眼睛查看。") {
+                                                try {
+                                                    rt.web.refreshEmail(a)
+                                                } finally {
+                                                    refreshing = false
+                                                }
+                                            }
+                                        } else reveal = !reveal
+                                    }
                                     .padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Icon(Icons.Outlined.Email, null, Modifier.size(16.dp), tint = gray)
                                 Hint(
-                                    (if (reveal) a.email else a.maskedEmail).ifBlank { "未获取邮箱" },
+                                    (if (reveal) a.email else a.maskedEmail).ifBlank {
+                                        if (refreshing) "正在核对邮箱…"
+                                        else if (a.signedIn) "未获取邮箱 · 点击刷新" else "未获取邮箱"
+                                    },
                                     Modifier.weight(1f),
                                 )
                                 Icon(
-                                    if (reveal) BridgeIcons.Visible else BridgeIcons.Hidden,
+                                    if (a.email.isBlank() && a.signedIn) Icons.Outlined.Refresh
+                                    else if (reveal) BridgeIcons.Visible else BridgeIcons.Hidden,
                                     "邮箱",
                                     Modifier.size(16.dp),
                                     tint = gray,
@@ -431,7 +447,7 @@ fun AddAccount(rt: DesktopRuntime, n: Navigation, p: GatewayPreferences) {
         Field("账号名称（可选）", label) { label = it.take(50) }
         Panel(spacing = 14) {
             if (!importing) {
-                Hint("在弹出的窗口登录 Google，检测到登录状态后点击「完成登录」。无需打开 AI Studio。")
+                Hint("完成 Google 验证后会自动返回。若页面停留，请点击「完成登录」。无需打开 AI Studio。")
                 Button({ submit(null) }, Modifier.fillMaxWidth(), enabled = !n.pending) {
                     Icon(BridgeIcons.Globe, null, Modifier.size(18.dp))
                     Text(if (n.pending) "  正在登录…" else "  网页登录")

@@ -191,7 +191,7 @@ fun Settings(
                             Setting(
                                 Icons.Outlined.Search,
                                 "界面缩放",
-                                if (display.selected == 0) "自动 · $zoom%" else "$zoom%",
+                                if (display.selected == 0) "跟随 Windows · $zoom%" else "$zoom%",
                                 expand = true,
                             ) {
                                 zoomMenu = true
@@ -200,7 +200,7 @@ fun Settings(
                                 listOf(0).plus(zoomSteps).forEach { step ->
                                     DropdownMenuItem(
                                         text = {
-                                            Text(if (step == 0) "自动  (Ctrl+0)" else "$step%")
+                                            Text(if (step == 0) "跟随 Windows  (Ctrl+0)" else "$step%")
                                         },
                                         onClick = {
                                             display.selected = step

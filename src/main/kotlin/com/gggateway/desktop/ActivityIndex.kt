@@ -22,15 +22,50 @@ internal class CycleIndex(val records: List<InvocationRecord>) {
     val recent = records.take(5)
 }
 
+// A stream can publish many events without changing any list or filter fields.
+// Keep the full trace in InvocationStore and skip index reads for these frames.
+internal data class ActiveRow(
+    val id: String,
+    val model: String,
+    val account: String?,
+    val label: String,
+    val attempts: List<Pair<String, Long?>>,
+    val first: Long?,
+    val error: String?,
+    val status: Int?,
+)
+
+internal fun Map<String, InvocationRecord>.activeRows(): List<ActiveRow> = buildList {
+    for (r in this@activeRows.values) if (r.status == InvocationStatus.ACTIVE)
+        add(
+            ActiveRow(
+                r.id,
+                r.model,
+                r.accountId,
+                r.accountLabel,
+                r.quotaAttempts.orEmpty().map { it.accountId to it.startedAt },
+                r.ttftMs,
+                r.error,
+                r.httpStatus,
+            )
+        )
+}
+
 internal fun DesktopRuntime.cycleIndex() =
-    combine(day, calls.revision, calls.visible) { _, _, _ -> Unit }
-        .conflate()
-        .map {
-            // Limit disk reads during bursts of streaming updates. Always process the latest
-            // revision.
-            delay(180)
-            CycleIndex(calls.query(QuotaDay.start().toEpochMilli()))
+    combine(day, calls.revision, calls.visible.map { it.activeRows() }.distinctUntilChanged()) {
+            _,
+            _,
+            active ->
+            active
         }
+        .conflate()
+        .transform {
+            // Coalesce bursts before querying. Take a fresh snapshot after the delay.
+            delay(120)
+            emit(Triple(day.value, calls.revision.value, calls.visible.value.activeRows()))
+        }
+        .distinctUntilChanged()
+        .map { CycleIndex(calls.query(QuotaDay.start().toEpochMilli())) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(3500, 30_000), CycleIndex(emptyList()))
 
@@ -81,6 +116,9 @@ internal suspend fun CycleIndex.report(
     var cached = 0L
     var thinking = 0L
     val rows = ArrayList<InvocationRecord>()
+    var dateStart = Long.MAX_VALUE
+    var dateEnd = Long.MIN_VALUE
+    var group = mutableListOf<InvocationRecord>()
     val groups = linkedMapOf<String, MutableList<InvocationRecord>>()
     for (r in if (oldestFirst) records.asReversed() else records) {
         context.ensureActive()
@@ -106,8 +144,14 @@ internal suspend fun CycleIndex.report(
         cached += r.cacheTokens
         thinking += r.thinkingTokens
         rows.add(r)
-        val date = dateFormat.format(Instant.ofEpochMilli(r.startedAt))
-        groups.getOrPut(date) { arrayListOf() }.add(r)
+        if (r.startedAt < dateStart || r.startedAt >= dateEnd) {
+            val local = Instant.ofEpochMilli(r.startedAt).atZone(dateFormat.zone)
+            val day = local.toLocalDate()
+            dateStart = day.atStartOfDay(dateFormat.zone).toInstant().toEpochMilli()
+            dateEnd = day.plusDays(1).atStartOfDay(dateFormat.zone).toInstant().toEpochMilli()
+            group = groups.getOrPut(dateFormat.format(local)) { arrayListOf() }
+        }
+        group.add(r)
     }
     return CallReport(
         matched,

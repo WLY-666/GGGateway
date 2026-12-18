@@ -1,5 +1,6 @@
 package com.gggateway.desktop
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -14,6 +15,132 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class DisplayTest {
+    @Test
+    fun workAreaKeepsMonitorOffsetsAndTaskbar() {
+        assertEquals(
+            java.awt.Rectangle(-1920, 40, 1920, 1040),
+            workBounds(java.awt.Rectangle(-1920, 0, 1920, 1080), java.awt.Insets(40, 0, 0, 0)),
+        )
+        assertEquals(
+            java.awt.Rectangle(56, 0, 1992, 1104),
+            workBounds(java.awt.Rectangle(0, 0, 2048, 1152), java.awt.Insets(0, 56, 48, 0)),
+        )
+    }
+
+    @Test
+    fun zoomFitIsContinuous() {
+        val results = (760..1450).map { appliedZoom(200, it.toFloat(), 1000f) }
+        assertTrue(results.zipWithNext().all { (a, b) -> b - a in 0..1 })
+        assertEquals(100, DisplayScale(0).requested)
+        assertEquals(100, appliedZoom(100, 2048f, 1152f))
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test
+    fun hitTargetsFollowResizeAndDpi() {
+        for (dpi in listOf(1f, 1.25f, 1.5f, 2f)) {
+            val scale = DisplayScale(0)
+            var hits = 0
+            var density = 0f
+            val scene =
+                ImageComposeScene(
+                    (2048 * dpi).toInt(),
+                    (1152 * dpi).toInt(),
+                    density = Density(dpi),
+                ) {
+                    DesktopScreen(scale, false, true) {
+                        density = androidx.compose.ui.platform.LocalDensity.current.density
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.align(Alignment.TopEnd).size(38.dp).clickable { hits++ })
+                        }
+                    }
+                }
+            try {
+                for ((width, height, zoom) in
+                    listOf(
+                        Triple(1120, 760, 0),
+                        Triple(2048, 1152, 150),
+                        Triple(760, 510, 150),
+                        Triple(1120, 760, 0),
+                    )) {
+                    scale.selected = zoom
+                    scene.constraints =
+                        Constraints.fixed((width * dpi).toInt(), (height * dpi).toInt())
+                    scene.render().close()
+                    val expected =
+                        dpi *
+                            appliedZoom(
+                                if (zoom == 0) 100 else zoom,
+                                width.toFloat(),
+                                height.toFloat(),
+                            ) / 100f
+                    assertEquals(expected, density, .001f)
+                    val point = Offset((width * dpi).toInt() - 19 * expected, 19 * expected)
+                    val last = hits
+                    scene.sendPointerEvent(PointerEventType.Press, position = point)
+                    scene.sendPointerEvent(PointerEventType.Release, position = point)
+                    scene.render().close()
+                    assertEquals(last + 1, hits)
+                }
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test
+    fun recordHoverAndClick() {
+        val nav = Navigation()
+        val record =
+            InvocationRecord(
+                model = "demo-model",
+                accountLabel = "账号 1",
+                httpStatus = 200,
+                status = InvocationStatus.SUCCESS,
+                inputTokens = 41274,
+                outputTokens = 2264,
+                ttftMs = 102760,
+                durationMs = 103660,
+            )
+        for (width in listOf(760, 1480)) {
+            val scene =
+                ImageComposeScene(width, 525, density = Density(1f)) {
+                    DesktopScreen(DisplayScale(100, 100), false, true) {
+                        androidx.compose.material3.Surface(color = colors.background) {
+                            Column(
+                                Modifier.fillMaxSize().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Caption(stamp(record.startedAt).take(5) + "   ·   1 条")
+                                TableHead()
+                                CallRow(record, nav, standalone = true)
+                            }
+                        }
+                    }
+                }
+            try {
+                scene.render(0L).close()
+                val point = Offset(width / 2f, 116f)
+                scene.sendPointerEvent(PointerEventType.Move, position = point)
+                repeat(15) { scene.render(it * 16666667L).close() }
+                scene.render(300000000L).use { img ->
+                    val folder = File("build/previews").apply { mkdirs() }
+                    folder
+                        .resolve("hover-$width.png")
+                        .writeBytes(checkNotNull(img.encodeToData()).use { it.bytes })
+                }
+                scene.sendPointerEvent(PointerEventType.Press, position = point)
+                scene.sendPointerEvent(PointerEventType.Release, position = point)
+                scene.render().close()
+                assertEquals(record, nav.selected)
+                nav.selected = null
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
     @Test
     fun activeClockStopsAtCompletion() {
         val r = InvocationRecord(startedAt = 1000, status = InvocationStatus.ACTIVE)
@@ -86,7 +213,7 @@ class DisplayTest {
         assertEquals(1342, small.width)
         assertEquals(704, small.height)
         assertTrue(small.maximized)
-        assertEquals(100, appliedZoom(200, 740f, 460f))
+        assertEquals(102, appliedZoom(200, 740f, 460f))
         assertEquals(200, appliedZoom(200, 1600f, 900f))
         assertEquals(90, appliedZoom(90, 1100f, 760f))
         assertEquals(0, state.copy(zoom = 999).within(Dimension(1280, 720)).zoom)

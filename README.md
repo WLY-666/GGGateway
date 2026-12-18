@@ -2,29 +2,31 @@
 
 Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访问、局域网及 Cloudflare Tunnel。可独立运行，无需连接手机。
 
-**v0.1.3**　[下载安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/download/v0.1.3/SHA256SUMS.txt)
+**[Windows v0.1.6](https://github.com/WLY-666/GGGateway/releases/tag/v0.1.6)**　[下载安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/SHA256SUMS.txt)　·　[更新日志](CHANGELOG.md)
 
 ![Windows 桌面概览](docs/overview.png)
 
-## 本版变化
+## v0.1.6 更新亮点
 
-- 点击右上角的月亮或太阳切换明暗主题。最小化、最大化或还原、关闭按钮和导航共用一行。拖动空白区域移动窗口，双击可切换最大化。
-- 在概览的最近调用或记录列表中点击一行，查看账号、协议、首字延迟、生成速度、执行时间线及 Token 构成。进行中的调用自动更新用时，结束后显示最终耗时。缺少有效采样时以「—」显示。
-- 「查看请求与响应」仅提供已保存的正文。需要排障时，可在设置中开启「保存请求与响应」，排障后请关闭并清除相关记录。
+- **显示与鼠标响应**　自动缩放跟随 Windows，窗口还原时保留正常尺寸。滚轮、导航和悬停高亮响应更直接。按 `Ctrl + 0` 可重置缩放。
+- **调用记录**　修复悬停时的白边和多余分隔线。流式请求只需更新可见的计时和 Token 单元格，减少整张列表的重复计算。
+- **登录与邮箱**　改进两步验证后的自动返回。已有账号如缺少邮箱，点击「未获取邮箱 · 点击刷新」即可尝试补全。
+
+[查看 v0.1.4 至 v0.1.6 分版本更新日志](CHANGELOG.md)
 
 ![深色模式调用详情，使用演示数据](docs/details.png)
 
 ## 安装与启动
 
 - 安装版运行 `GGGateway-Windows-x64-Setup.exe`，使用开始菜单或桌面快捷方式启动。安装包尚未进行代码签名。
-- 免安装版把 `GGGateway-Windows-x64-Portable.zip` 完整解压，打开 `GGGateway\GGGateway.exe`。请保留同级的 app 和 runtime 文件夹。
+- 免安装版把 `GGGateway-Windows-x64-Portable.zip` 完整解压，打开 `GGGateway\GGGateway.exe`。请保留同级的 app 和 runtime 文件夹。两个版本均附带 `app\Windows.md` 使用说明和 `app\CHANGELOG.md` 更新日志。
 - 两种版本均内置 Java 21，共用当前 Windows 用户的本地数据。登录组件需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。旧版 Windows 10 可能需要单独安装。
 - 支持托盘时，关闭主窗口会让应用继续在后台运行。双击托盘图标恢复窗口。可从托盘菜单或「设置 → 关于」退出。更新前请先退出旧版。
 - 右键托盘图标可显示主窗口、启停网关或退出。使用 [Windows 原生 Unicode 菜单](https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-appendmenuw)显示中文。旧版右键菜单如果显示方框，最后一项是退出。
 
 ## 显示和缩放
 
-默认跟随 Windows 显示缩放，并根据可用工作区选择起始窗口和界面大小。可以在「设置 → 通用 → 界面缩放」选用自动或 80% 至 200% 的固定档位。应用内缩放只影响主窗口。登录窗口使用 Windows 的[按显示器 DPI 缩放](https://learn.microsoft.com/zh-cn/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
+默认跟随 Windows 显示缩放，并根据可用工作区选择起始窗口大小。可以在「设置 → 通用 → 界面缩放」选用自动或 80% 至 200% 的固定档位。应用内缩放只影响主窗口。登录窗口使用 Windows 的[按显示器 DPI 缩放](https://learn.microsoft.com/zh-cn/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
 
 | 快捷键 | 操作 |
 | --- | --- |
@@ -36,7 +38,7 @@ Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访�
 
 ## 第一次使用
 
-1. 在「概览」选择「添加账号 → 网页登录」，在弹出的独立窗口登录自己的 Google 账号。出现「已检测到 Google 登录状态」后点击「完成登录」即可保存。即使停留在设置住址等可选页面，也无需进入 AI Studio。若 Google 要求身份验证，请先完成验证。也可自行导入本人已有的 Cookie。请勿把登录信息发给他人。
+1. 在「概览」选择「添加账号 → 网页登录」，在弹出的独立窗口登录自己的 Google 账号。完成 Google 验证并识别到邮箱后，窗口会自动返回。若页面仍停留，请点击「完成登录」，无需进入 AI Studio。Google 要求两步验证时，请先完成验证。也可自行导入本人已有的 Cookie。请勿把登录信息发给他人。
 2. 点击 Base URL 右侧的星形播放按钮启动服务。再次点击可停止。右上角显示服务状态。模型目录可以复制模型 ID。
 3. 在对话客户端选择协议并填入下表中的地址，复制概览页的 API Key。使用自定义端口时以应用显示为准。
 4. 选择一个可用模型并完成一次对话。在「记录」检查响应状态与耗时。获取模型列表本身不能证明登录或对话成功。

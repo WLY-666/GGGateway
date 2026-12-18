@@ -27,11 +27,18 @@ sealed class LoginWindow : Form
     readonly Button browser = new Button { AutoSize = true, Text = "用默认浏览器打开" };
     readonly Timer loadTimer = new Timer { Interval = 15000 };
     readonly Timer loginTimer = new Timer { Interval = 1200 };
-    const string LoginHint = "在此窗口登录 Google，随后点击「完成登录」。";
+    const string LoginHint = "完成 Google 验证后将自动返回。若页面停留，请点击「完成登录」。";
     const string LoginReady = "已检测到 Google 登录状态。点击「完成登录」即可保存账号。";
     readonly string directory;
     TaskCompletionSource<bool> dialog;
     bool exiting, checkingLogin;
+    string profileEmail;
+    bool refreshingEmail, finishing;
+    int confirmationId;
+    DateTime? readySince;
+    bool requestedAccountPage;
+    int accountIndex;
+    string ProfileUrl => "https://myaccount.google.com/?authuser=" + accountIndex;
     CoreWebView2 Web => view.CoreWebView2;
 
     LoginWindow(string folder)
@@ -64,6 +71,7 @@ sealed class LoginWindow : Form
         retry.Click += (s, e) =>
         {
             if (dialog == null || Web == null) return;
+            if (finishing) return;
             Web.Stop(); OpenLoginPage();
         };
         browser.Click += (s, e) =>
@@ -81,15 +89,26 @@ sealed class LoginWindow : Form
         {
             var current = dialog;
             if (current == null || current.Task.IsCompleted) return;
+            if (refreshingEmail) { current.TrySetResult(false); return; }
             done.Enabled = false;
             try
             {
                 // Recheck the isolated profile on confirmation, even when the page is still loading.
-                if (await HasGoogleLogin()) current.TrySetResult(true);
+                note.Text = "正在确认登录状态…";
+                var check = HasGoogleLogin();
+                if (await Task.WhenAny(check, Task.Delay(5000)) != check)
+                {
+                    if (current == dialog) note.Text = "确认超时，请检查网络并重试。";
+                    return;
+                }
+                if (await check && dialog == current && !current.Task.IsCompleted)
+                {
+                    await ConfirmAndReturn(current);
+                }
                 else if (current == dialog) note.Text = "尚未检测到登录状态，请在此窗口完成 Google 登录和验证。";
             }
             catch { if (current == dialog) note.Text = "暂时无法确认登录，请重试。"; }
-            finally { if (!IsDisposed) done.Enabled = true; }
+            finally { if (!IsDisposed && !finishing) done.Enabled = true; }
         };
         FormClosing += (s, e) =>
         {
@@ -107,21 +126,90 @@ sealed class LoginWindow : Form
             (c.Name == "SAPISID" || c.Name == "__Secure-1PAPISID" || c.Name == "__Secure-3PAPISID")
             && !String.IsNullOrWhiteSpace(c.Value));
 
+    void FinishLogin(TaskCompletionSource<bool> current)
+    {
+        if (dialog != current || current.Task.IsCompleted || !Visible) return;
+        loginTimer.Stop();
+        loadTimer.Stop();
+        Hide();
+        current.TrySetResult(true);
+    }
+
+    bool OnAccountPage() => Uri.TryCreate(Web.Source, UriKind.Absolute, out var url)
+        && url.GetLeftPart(UriPartial.Authority) == "https://myaccount.google.com";
+
+    async Task ConfirmAndReturn(TaskCompletionSource<bool> current)
+    {
+        if (finishing || current != dialog || current.Task.IsCompleted) return;
+        finishing = true;
+        var attempt = ++confirmationId;
+        done.Enabled = false;
+        retry.Enabled = false;
+        note.Text = "正在获取账号邮箱，最多等待 4 秒…";
+        // A confirmed login must not wait indefinitely for a redirect or missing label.
+        try
+        {
+            if (!OnAccountPage()) Web.Navigate(ProfileUrl);
+            await Task.WhenAny(current.Task, Task.Delay(4000));
+        }
+        finally { if (finishing && attempt == confirmationId) FinishLogin(current); }
+    }
+
     async Task RefreshLoginStatus()
     {
         var current = dialog;
-        if (checkingLogin || current == null || current.Task.IsCompleted || !Visible || !done.Enabled) return;
+        if (checkingLogin || current == null || current.Task.IsCompleted || !Visible || (!done.Enabled && !finishing)) return;
         checkingLogin = true;
         try
         {
-            bool ready = await HasGoogleLogin();
-            if (dialog != current || current.Task.IsCompleted || !Visible || !done.Enabled) return;
+            var check = HasGoogleLogin();
+            if (await Task.WhenAny(check, Task.Delay(3000)) != check) return;
+            bool ready = await check;
+            if (dialog != current || current.Task.IsCompleted || !Visible || (!done.Enabled && !finishing)) return;
             if (ready)
             {
                 loadTimer.Stop();
-                note.Text = LoginReady;
+                if (!finishing) note.Text = refreshingEmail ? "正在核对 Google 账号邮箱…" : LoginReady;
+                // A completed phone approval can leave a stale challenge document on screen.
+                // Ask Google for the account landing page once. A redirect back to sign-in
+                // still requires the user to complete verification.
+                if (!refreshingEmail && !finishing && !OnAccountPage() && !requestedAccountPage)
+                {
+                    readySince = readySince ?? DateTime.UtcNow;
+                    if ((DateTime.UtcNow - readySince.Value).TotalSeconds >= 3)
+                    {
+                        requestedAccountPage = true;
+                        Web.Navigate(ProfileUrl);
+                    }
+                }
+                // Only return automatically from the account page, never from a challenge.
+                if (OnAccountPage())
+                {
+                    var read = Web.ExecuteScriptAsync(@"(() => {
+                        if (location.origin !== 'https://myaccount.google.com') return '';
+                        const avatars = document.querySelectorAll('a[href*=""accounts.google.com/SignOutOptions""], header [aria-label*=""@""], [role=banner] [aria-label*=""@""]');
+                        const emails = new Set();
+                        for (const node of avatars) {
+                            if (!node.getClientRects().length) continue;
+                            const label = node.getAttribute('aria-label') || node.title || '';
+                            for(const mail of label.match(/[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}/ig) || [])
+                                emails.add(mail.toLowerCase());
+                        }
+                        return emails.size === 1 ? [...emails][0] : '';
+                    })()");
+                    if (await Task.WhenAny(read, Task.Delay(1200)) != read) return;
+                    if (current != dialog || current.Task.IsCompleted || !OnAccountPage()) return;
+                    profileEmail = json.Deserialize<string>(await read);
+                    if (!String.IsNullOrWhiteSpace(profileEmail)) FinishLogin(current);
+                    else if (!refreshingEmail && !finishing)
+                        note.Text = "已检测到登录状态，暂未获取邮箱。点击「完成登录」保存后可以刷新邮箱。";
+                }
             }
-            else if (note.Text == LoginReady) note.Text = LoginHint;
+            else
+            {
+                readySince = null;
+                if (note.Text == LoginReady) note.Text = LoginHint;
+            }
         }
         catch (Exception) { /* A navigation may briefly interrupt the background check. */ }
         finally { checkingLogin = false; }
@@ -142,6 +230,8 @@ sealed class LoginWindow : Form
 
     void OpenLoginPage()
     {
+        readySince = null;
+        requestedAccountPage = false;
         note.Text = "正在打开 Google 登录页…";
         loadTimer.Stop(); loadTimer.Start();
         Web.Navigate(GoogleLogin);
@@ -176,6 +266,22 @@ sealed class LoginWindow : Form
             Web.NavigationStarting += (s, e) =>
             {
                 e.Cancel = !AllowedNavigation(e.Uri);
+                if (finishing && dialog != null && !e.Cancel && Uri.TryCreate(e.Uri, UriKind.Absolute, out var target)
+                    && target.Host == "accounts.google.com" &&
+                    target.AbsolutePath.IndexOf("/challenge/", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    finishing = false;
+                    requestedAccountPage = true;
+                    done.Enabled = retry.Enabled = true;
+                    note.Text = "Google 仍要求验证，请先完成验证。";
+                }
+                if (dialog != null && refreshingEmail &&
+                    (e.Cancel || new Uri(e.Uri).GetLeftPart(UriPartial.Authority) != "https://myaccount.google.com"))
+                {
+                    e.Cancel = true;
+                    dialog.TrySetResult(false);
+                    return;
+                }
                 if (e.Cancel)
                 {
                     loadTimer.Stop();
@@ -285,15 +391,36 @@ sealed class LoginWindow : Form
             }
             return new { ok = true };
         }
-        if (op == "login")
+        if (op == "login" || op == "profile")
         {
+            refreshingEmail = op == "profile";
+            if (refreshingEmail && !await HasGoogleLogin()) return new { email = "" };
+            accountIndex = refreshingEmail ? Convert.ToInt32(r["index"]) : 0;
+            if (accountIndex < 0 || accountIndex > 99) throw new InvalidDataException();
+            finishing = false;
+            retry.Enabled = done.Enabled = true;
+            done.Text = refreshingEmail ? "返回" : "完成登录";
+            retry.Visible = browser.Visible = !refreshingEmail;
+            profileEmail = null;
             dialog = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             try
             {
-                Show(); Activate(); OpenLoginPage(); loginTimer.Start();
+                Show(); Activate();
+                if (refreshingEmail) Web.Navigate(ProfileUrl); else OpenLoginPage();
+                loginTimer.Start();
+                if (refreshingEmail)
+                {
+                    await Task.WhenAny(dialog.Task, Task.Delay(12000));
+                    return new { email = profileEmail };
+                }
                 if (!await dialog.Task) return new { error = "已取消登录" };
             }
-            finally { loginTimer.Stop(); loadTimer.Stop(); Hide(); dialog = null; }
+            finally
+            {
+                loginTimer.Stop(); loadTimer.Stop(); Hide(); dialog = null; finishing = false;
+                // Never leave a previously displayed verification page running in the background.
+                try { Web.Navigate("about:blank"); } catch (InvalidOperationException) { }
+            }
         }
         object meta = null;
         if (op == "sign")
@@ -325,13 +452,12 @@ sealed class LoginWindow : Form
             }
             if (meta == null) return new { error = "AI Studio 未能完成请求，请检查账号权限或重新登录。" };
         }
-        else if (op == "material" || op == "login")
+        else if (op == "login") meta = new { email = profileEmail, authuser = "0" };
+        else if (op == "material")
         {
             if (AtStudio())
             {
-                // Metadata is optional. Navigation during confirmation must not invalidate a login.
-                try { meta = json.DeserializeObject(await Web.ExecuteScriptAsync("window.__ggSignerBridge?.status()")); }
-                catch (Exception) when (op == "login") { meta = null; }
+                meta = json.DeserializeObject(await Web.ExecuteScriptAsync("window.__ggSignerBridge?.status()"));
             }
         }
         else throw new InvalidDataException();

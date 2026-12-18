@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.serialization.Serializable
 
-internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.3")
+internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.6")
 internal val LocalForeground = compositionLocalOf { true }
 internal val LocalCompact = compositionLocalOf { false }
 internal val LocalDisplay = compositionLocalOf<DisplayScale> { error("Missing desktop scale") }
@@ -45,18 +45,10 @@ internal data class DisplayOptions(
     fun within(area: Dimension): DisplayOptions {
         val maxWidth = (area.width - 24).coerceAtLeast(1)
         val maxHeight = (area.height - 24).coerceAtLeast(1)
-        val automatic = recommendedZoom(area)
+
         return copy(
-            width =
-                (width.takeIf { it > 0 } ?: 1120 * automatic / 100).coerceIn(
-                    minOf(760, maxWidth),
-                    maxWidth,
-                ),
-            height =
-                (height.takeIf { it > 0 } ?: 806 * automatic / 100).coerceIn(
-                    minOf(510, maxHeight),
-                    maxHeight,
-                ),
+            width = (width.takeIf { it > 0 } ?: 1120).coerceIn(minOf(760, maxWidth), maxWidth),
+            height = (height.takeIf { it > 0 } ?: 806).coerceIn(minOf(510, maxHeight), maxHeight),
             zoom = zoom.takeIf { it in zoomSteps } ?: 0,
         )
     }
@@ -68,22 +60,15 @@ internal data class DisplayOptions(
     }
 }
 
-internal fun recommendedZoom(area: Dimension) =
-    when {
-        area.width >= 3000 && area.height >= 1500 -> 150
-        area.width >= 2200 && area.height >= 1200 -> 125
-        area.width >= 1700 && area.height >= 930 -> 110
-        else -> 100
-    }
-
+// The per-monitor platform density already includes the user's Windows scale.
 internal fun appliedZoom(requested: Int, width: Float, height: Float): Int {
     // Keep navigation, filters and the two panes usable even on a small laptop display.
     val limit = minOf(width / 720f, height / 405f) * 100f
-    return zoomSteps.lastOrNull { it <= requested && it <= limit } ?: limit.toInt().coerceIn(50, 80)
+    return minOf(requested, limit.toInt().coerceAtLeast(50))
 }
 
 @Stable
-internal class DisplayScale(initial: Int, val automatic: Int) {
+internal class DisplayScale(initial: Int, val automatic: Int = 100) {
     var selected by mutableIntStateOf(initial)
     val requested
         get() = selected.takeIf { it != 0 } ?: automatic
@@ -161,7 +146,12 @@ internal fun DesktopScreen(
             LocalForeground provides foreground,
         ) {
             MaterialTheme(colorScheme = palette, typography = desktopType) {
-                content()
+                CompositionLocalProvider(
+                    androidx.compose.foundation.LocalIndication provides
+                        remember(dark) { DesktopFeedback(palette.onSurface) }
+                ) {
+                    content()
+                }
                 ZoomHint(scale, Modifier.align(Alignment.BottomCenter).padding(24.dp))
             }
         }
@@ -185,7 +175,7 @@ private fun ZoomHint(scale: DisplayScale, modifier: Modifier) {
         val text =
             when {
                 percent < scale.requested -> "当前 $percent% · 放大窗口可显示 ${scale.requested}%"
-                scale.selected == 0 -> "自动缩放 · $percent%"
+                scale.selected == 0 -> "跟随 Windows · $percent%"
                 else -> "界面缩放 · $percent%"
             }
         Surface(
