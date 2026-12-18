@@ -16,7 +16,9 @@ import java.util.UUID
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlin.test.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import org.junit.Assume.assumeTrue
 
@@ -99,6 +101,10 @@ class WindowsTest {
             WebSession(exe, root, UUID.randomUUID().toString()).use { web ->
                 suspend fun detected() =
                     web.exchange(command("check")).getValue("signedIn").jsonPrimitive.boolean
+                // WebView2 applies AddOrUpdateCookie/DeleteCookie in its browser process.
+                // A read immediately after a mutation can still see the previous snapshot.
+                suspend fun awaitDetection(expected: Boolean) =
+                    withTimeout(2500L) { while (detected() != expected) delay(25) }
                 suspend fun setCookie(name: String, expires: Long? = null) {
                     val item =
                         CookieSeed(name, "offline-test-only", ".google.com", expires = expires)
@@ -115,7 +121,7 @@ class WindowsTest {
                 assertFalse(detected())
                 for (name in listOf("SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID")) {
                     setCookie(name)
-                    assertTrue(detected())
+                    awaitDetection(true)
                     val reply = web.exchange(command("material"))
                     val session =
                         SessionMaterial(
@@ -127,7 +133,18 @@ class WindowsTest {
                         )
                     assertTrue(session.hasLogin)
                     setCookie(name, 1000000000L)
-                    assertFalse(detected())
+                    awaitDetection(false)
+                    val cleared = web.exchange(command("material"))
+                    assertFalse(
+                        SessionMaterial(
+                                cleared.getValue("upstream").jsonPrimitive.content,
+                                cleared.getValue("studio").jsonPrimitive.content,
+                                0,
+                                "",
+                                "",
+                            )
+                            .hasLogin
+                    )
                 }
             }
         }
