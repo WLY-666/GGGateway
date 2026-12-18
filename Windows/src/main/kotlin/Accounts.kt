@@ -415,9 +415,10 @@ fun AddAccount(rt: DesktopRuntime, n: Navigation, p: GatewayPreferences) {
         raw = ""
         rt.perform("已保存账号，请通过实际对话确认服务可用。") {
             try {
-                rt.web.enroll(old, name, paste, rt.client::cancelAccount)
+                val id = rt.web.enroll(old, name, paste, rt.client::cancelAccount)
                 if (n.page == "添加账号" || n.page == "重新登录") n.go(1)
-                if (rt.client.enabled) rt.client.refreshAll()
+                // Saving the account is complete. Model discovery must not block confirmation.
+                if (rt.client.enabled) rt.perform { rt.client.refresh(id) }
             } catch (e: Exception) {
                 failed = true
                 throw e
@@ -430,6 +431,7 @@ fun AddAccount(rt: DesktopRuntime, n: Navigation, p: GatewayPreferences) {
         Field("账号名称（可选）", label) { label = it.take(50) }
         Panel(spacing = 14) {
             if (!importing) {
+                Hint("在弹出的窗口登录 Google，检测到登录状态后点击「完成登录」。无需打开 AI Studio。")
                 Button({ submit(null) }, Modifier.fillMaxWidth(), enabled = !n.pending) {
                     Icon(BridgeIcons.Globe, null, Modifier.size(18.dp))
                     Text(if (n.pending) "  正在登录…" else "  网页登录")
@@ -463,8 +465,8 @@ fun AddAccount(rt: DesktopRuntime, n: Navigation, p: GatewayPreferences) {
         if (failed || n.pending)
             Panel {
                 Hint("内置登录受限时可在系统浏览器检查账号。外部浏览器不会自动同步登录状态。")
-                Tiny("在系统浏览器打开 AI Studio") {
-                    rt.perform { Desktop.getDesktop().browse(URI(Playground.ORIGIN)) }
+                Tiny("在系统浏览器打开 Google 登录页") {
+                    rt.perform { Desktop.getDesktop().browse(URI("https://accounts.google.com/")) }
                 }
                 Tiny("安装或更新 WebView2") {
                     rt.perform {

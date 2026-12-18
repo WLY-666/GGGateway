@@ -19,7 +19,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.gggateway.app.*
 import com.gggateway.gateway.*
-import java.awt.SystemTray
 import java.time.*
 import kotlinx.coroutines.*
 
@@ -335,7 +334,7 @@ fun ServiceOptions(
                 Panel {
                     Lead("Windows 系统托盘")
                     Hint("关闭主窗口时保留后台服务。双击托盘图标可恢复窗口，右键可管理服务或退出。")
-                    if (SystemTray.isSupported()) Button(hide) { Text("收起到托盘") }
+                    if (LocalTrayAvailable.current) Button(hide) { Text("收起到托盘") }
                     Tiny("退出 GGGateway") { quit() }
                 }
             "关于" ->
@@ -343,7 +342,7 @@ fun ServiceOptions(
                     GatewayBrandMark(Modifier.size(54.dp))
                     Lead("GGGateway  $APP_VERSION")
                     Hint("Windows x64   ·   AGPL-3.0")
-                    Hint("基于 GoldenglowMeow/GGGateway 的桌面移植。系统浏览器目前仅支持打开 AI Studio，不能自动同步会话。")
+                    Hint("基于 GoldenglowMeow/GGGateway 的桌面移植。系统浏览器可打开 Google 账号页，不能自动同步登录状态。")
                     Tiny("打开 GitHub 仓库") {
                         rt.perform {
                             java.awt.Desktop.getDesktop()

@@ -25,7 +25,6 @@ import com.gggateway.app.*
 import com.gggateway.gateway.*
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
-import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
@@ -115,11 +114,8 @@ fun main() {
             )
             return
         }
-    val icon =
-        BitmapPainter(
-            ImageIO.read(DesktopRuntime::class.java.getResource("/assets/AppIcon.png"))
-                .toComposeImageBitmap()
-        )
+    val artwork = ImageIO.read(DesktopRuntime::class.java.getResource("/assets/AppIcon.png"))
+    val icon = BitmapPainter(artwork.toComposeImageBitmap())
     val displayFile = root.resolve("desktop.json")
     val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds.size
     var layout = DisplayOptions.load(displayFile).within(area)
@@ -129,7 +125,7 @@ fun main() {
             var visible by remember { mutableStateOf(true) }
             val nav = remember { Navigation() }
             val phase by runtime.server.phase.collectAsState()
-            val canHide = SystemTray.isSupported()
+            var activation by remember { mutableIntStateOf(0) }
             val windowState =
                 rememberWindowState(
                     width = layout.width.dp,
@@ -157,29 +153,17 @@ fun main() {
                             layout = layout.copy(maximized = true)
                     }
             }
-            if (canHide)
-                Tray(
-                    icon,
-                    tooltip = "GGGateway · " + if (phase == GatewayPhase.RUNNING) "运行中" else "待机",
-                    onAction = {
+            val canHide =
+                desktopTray(
+                    artwork,
+                    phase,
+                    show = {
                         visible = true
                         windowState.isMinimized = false
+                        activation++
                     },
-                    menu = {
-                        Item(
-                            "显示主窗口",
-                            onClick = {
-                                visible = true
-                                windowState.isMinimized = false
-                            },
-                        )
-                        Item(
-                            if (phase == GatewayPhase.STOPPED) "启动网关" else "停止网关",
-                            onClick = { runtime.perform { runtime.toggle() } },
-                        )
-                        Separator()
-                        Item("退出 GGGateway", onClick = ::exitApplication)
-                    },
+                    toggle = { runtime.perform { runtime.toggle() } },
+                    quit = ::exitApplication,
                 )
             Window(
                 onCloseRequest = { if (canHide) visible = false else exitApplication() },
@@ -193,6 +177,12 @@ fun main() {
                     window.minimumSize = Dimension(minOf(760, area.width), minOf(510, area.height))
                     onDispose {}
                 }
+                LaunchedEffect(activation) {
+                    if (activation > 0) {
+                        window.toFront()
+                        window.requestFocus()
+                    }
+                }
                 val foreground = visible && !windowState.isMinimized
                 val p by runtime.state.state.collectAsState()
                 val dark =
@@ -202,7 +192,16 @@ fun main() {
                         else -> isSystemInDarkTheme()
                     }
                 DesktopScreen(scale, dark, foreground) {
-                    App(runtime, p, nav, phase, { visible = false }, { exitApplication() })
+                    CompositionLocalProvider(LocalTrayAvailable provides canHide) {
+                        App(
+                            runtime,
+                            p,
+                            nav,
+                            phase,
+                            { if (canHide) visible = false },
+                            { exitApplication() },
+                        )
+                    }
                 }
             }
         }
@@ -292,7 +291,7 @@ fun App(
                     }
                     Spacer(Modifier.weight(1f))
                     Status(rt, phase, p.regionPause != null)
-                    if (SystemTray.isSupported()) {
+                    if (LocalTrayAvailable.current) {
                         Spacer(Modifier.width(12.dp))
                         IconButton(hide) {
                             Icon(

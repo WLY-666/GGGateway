@@ -195,7 +195,7 @@ class DesktopSessions(private val state: GatewayState, root: File, private val e
         name: String,
         pasted: String?,
         cancel: (String) -> Unit,
-    ) {
+    ): String {
         val base = previous ?: Account()
         check(editing.add(base.id)) { "这个账号正在编辑。" }
         val a =
@@ -232,6 +232,7 @@ class DesktopSessions(private val state: GatewayState, root: File, private val e
             }
             committed = true
             if (previous != null) prune()
+            return updated.id
         } finally {
             editing.remove(base.id)
             if (!committed) discard(a.profileId)

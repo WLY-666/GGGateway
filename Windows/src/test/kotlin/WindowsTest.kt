@@ -1,16 +1,138 @@
 package com.gggateway.desktop
 
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
 import com.gggateway.gateway.*
+import com.sun.jna.Native
+import com.sun.jna.platform.win32.WinDef.HMENU
+import com.sun.jna.win32.StdCallLibrary
+import java.awt.SystemTray
+import java.awt.event.ActionEvent
 import java.io.File
 import java.net.*
 import java.nio.file.Files
 import java.util.UUID
+import javax.imageio.ImageIO
+import javax.swing.SwingUtilities
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assume.assumeTrue
 
 class WindowsTest {
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun trayRestoresHiddenAppAndRemovesIconOnExit() {
+        assumeTrue(SystemTray.isSupported())
+        SwingUtilities.invokeAndWait {
+            val tray = SystemTray.getSystemTray()
+            val previous = tray.trayIcons.toSet()
+            val image = ImageIO.read(DesktopRuntime::class.java.getResource("/assets/AppIcon.png"))
+            var restored = false
+            var registered = false
+            // There is deliberately no open JFrame or Compose window here.
+            val scene =
+                ImageComposeScene(80, 80, density = Density(1f)) {
+                    registered =
+                        desktopTray(image, GatewayPhase.STOPPED, { restored = true }, {}, {})
+                }
+            try {
+                scene.render().close()
+                scene.render().close()
+                assertTrue(registered)
+                val icon = (tray.trayIcons.toSet() - previous).single()
+                assertTrue(icon.toolTip.contains("待机"))
+                assertNull(icon.popupMenu)
+                icon.actionListeners
+                    .single()
+                    .actionPerformed(ActionEvent(icon, ActionEvent.ACTION_PERFORMED, "show"))
+                assertTrue(restored)
+            } finally {
+                scene.close()
+            }
+            assertEquals(previous, tray.trayIcons.toSet())
+        }
+    }
+
+    private interface MenuReader : StdCallLibrary {
+        fun GetMenuStringW(menu: HMENU, id: Int, text: CharArray, size: Int, flags: Int): Int
+
+        fun GetMenuItemCount(menu: HMENU): Int
+
+        fun IsMenu(menu: HMENU): Boolean
+    }
+
+    @Test
+    fun windowsReadsAllTrayCommandsAsUnicode() {
+        val user = Native.load("user32", MenuReader::class.java)
+        val expected =
+            mapOf(
+                GatewayPhase.STOPPED to "启动网关",
+                GatewayPhase.STARTING to "取消启动",
+                GatewayPhase.RUNNING to "停止网关",
+            )
+        for ((phase, label) in expected) {
+            val previous =
+                WindowsMenu.withMenu(phase) { menu ->
+                    fun caption(id: Int): String {
+                        val buffer = CharArray(80)
+                        val count = user.GetMenuStringW(menu, id, buffer, buffer.size, 0)
+                        assertTrue(count > 0)
+                        return buffer.concatToString(0, count)
+                    }
+                    assertEquals(4, user.GetMenuItemCount(menu))
+                    assertEquals("显示主窗口", caption(WindowsMenu.SHOW))
+                    assertEquals(label, caption(WindowsMenu.TOGGLE))
+                    assertEquals("退出 GGGateway", caption(WindowsMenu.EXIT))
+                    menu
+                }
+            assertFalse(user.IsMenu(previous))
+        }
+    }
+
+    @Test
+    fun googleLoginCanBeDetectedOnBlankPageWithoutOpeningStudio() = scratch { root ->
+        val exe = File("../../Windows/WebHost/bin/Release/net48/GGWeb.exe").canonicalFile
+        assumeTrue("Build WebHost in Release mode first", exe.exists())
+        runBlocking {
+            WebSession(exe, root, UUID.randomUUID().toString()).use { web ->
+                suspend fun detected() =
+                    web.exchange(command("check")).getValue("signedIn").jsonPrimitive.boolean
+                suspend fun setCookie(name: String, expires: Long? = null) {
+                    val item =
+                        CookieSeed(name, "offline-test-only", ".google.com", expires = expires)
+                    web.exchange(
+                        command("seed") {
+                            put("rows", codec.encodeToJsonElement(listOf(item)))
+                            put("remember", true)
+                        }
+                    )
+                }
+                // This WebView never navigates or sends the synthetic data to any server.
+                assertFalse(detected())
+                setCookie("GG_TEST")
+                assertFalse(detected())
+                for (name in listOf("SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID")) {
+                    setCookie(name)
+                    assertTrue(detected())
+                    val reply = web.exchange(command("material"))
+                    val session =
+                        SessionMaterial(
+                            reply.getValue("upstream").jsonPrimitive.content,
+                            reply.getValue("studio").jsonPrimitive.content,
+                            0,
+                            "",
+                            "",
+                        )
+                    assertTrue(session.hasLogin)
+                    setCookie(name, 1000000000L)
+                    assertFalse(detected())
+                }
+            }
+        }
+    }
+
     private fun scratch(run: (File) -> Unit) {
         val dir = Files.createTempDirectory("GGGateway 中文 ").toFile()
         try {

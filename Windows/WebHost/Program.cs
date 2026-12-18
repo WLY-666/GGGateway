@@ -14,6 +14,7 @@ using Microsoft.Web.WebView2.WinForms;
 // redirected pipes. There is no debugging endpoint or access to external browser profiles.
 sealed class LoginWindow : Form
 {
+    const string GoogleLogin = "https://accounts.google.com/";
     const string Studio = "https://aistudio.google.com";
     const string Rpc = "https://alkalimakersuite-pa.clients6.google.com/$rpc/google.internal.alkali.applications.makersuite.v1.MakerSuiteService/GenerateContent";
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
@@ -25,16 +26,18 @@ sealed class LoginWindow : Form
     readonly Button retry = new Button { AutoSize = true, Text = "重新打开登录页" };
     readonly Button browser = new Button { AutoSize = true, Text = "用默认浏览器打开" };
     readonly Timer loadTimer = new Timer { Interval = 15000 };
-    const string LoginHint = "登录并打开 AI Studio 后，点击「完成登录」。";
+    readonly Timer loginTimer = new Timer { Interval = 1200 };
+    const string LoginHint = "在此窗口登录 Google，随后点击「完成登录」。";
+    const string LoginReady = "已检测到 Google 登录状态。点击「完成登录」即可保存账号。";
     readonly string directory;
     TaskCompletionSource<bool> dialog;
-    bool exiting;
+    bool exiting, checkingLogin;
     CoreWebView2 Web => view.CoreWebView2;
 
     LoginWindow(string folder)
     {
         directory = folder;
-        Text = "GGGateway   ·   Google AI Studio";
+        Text = "GGGateway   ·   Google 账号登录";
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -65,26 +68,28 @@ sealed class LoginWindow : Form
         };
         browser.Click += (s, e) =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Studio) { UseShellExecute = true }); }
-            catch { note.Text = "无法打开默认浏览器，请手动访问 aistudio.google.com。"; }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(GoogleLogin) { UseShellExecute = true }); }
+            catch { note.Text = "无法打开默认浏览器，请手动访问 accounts.google.com。"; }
         };
         loadTimer.Tick += (s, e) =>
         {
             loadTimer.Stop();
-            ShowStatus("slow", "页面等待超时。可以重新打开登录页，或用默认浏览器访问。");
+            ShowStatus("slow", "页面加载较慢。已登录可直接点击「完成登录」，否则请重试。");
         };
+        loginTimer.Tick += async (s, e) => await RefreshLoginStatus();
         done.Click += async (s, e) =>
         {
+            var current = dialog;
+            if (current == null || current.Task.IsCompleted) return;
             done.Enabled = false;
             try
             {
-                if (AtStudio() && (await Web.CookieManager.GetCookiesAsync(Rpc)).Any(c =>
-                        c.Name == "SAPISID" || c.Name == "__Secure-1PAPISID" || c.Name == "__Secure-3PAPISID"))
-                    dialog?.TrySetResult(true);
-                else note.Text = "还未登录。请先在当前窗口进入 Google AI Studio。";
+                // Recheck the isolated profile on confirmation, even when the page is still loading.
+                if (await HasGoogleLogin()) current.TrySetResult(true);
+                else if (current == dialog) note.Text = "尚未检测到登录状态，请在此窗口完成 Google 登录和验证。";
             }
-            catch { note.Text = "暂时无法确认登录，请重试。"; }
-            finally { done.Enabled = true; }
+            catch { if (current == dialog) note.Text = "暂时无法确认登录，请重试。"; }
+            finally { if (!IsDisposed) done.Enabled = true; }
         };
         FormClosing += (s, e) =>
         {
@@ -93,6 +98,33 @@ sealed class LoginWindow : Form
                 e.Cancel = true; Hide(); dialog?.TrySetResult(false);
             }
         };
+    }
+
+    // Same criterion as SessionMaterial.hasLogin on Android. This is a local WebView2
+    // profile query, independent of the current document. It does not visit the RPC URL.
+    async Task<bool> HasGoogleLogin() =>
+        (await Web.CookieManager.GetCookiesAsync(Rpc)).Any(c =>
+            (c.Name == "SAPISID" || c.Name == "__Secure-1PAPISID" || c.Name == "__Secure-3PAPISID")
+            && !String.IsNullOrWhiteSpace(c.Value));
+
+    async Task RefreshLoginStatus()
+    {
+        var current = dialog;
+        if (checkingLogin || current == null || current.Task.IsCompleted || !Visible || !done.Enabled) return;
+        checkingLogin = true;
+        try
+        {
+            bool ready = await HasGoogleLogin();
+            if (dialog != current || current.Task.IsCompleted || !Visible || !done.Enabled) return;
+            if (ready)
+            {
+                loadTimer.Stop();
+                note.Text = LoginReady;
+            }
+            else if (note.Text == LoginReady) note.Text = LoginHint;
+        }
+        catch (Exception) { /* A navigation may briefly interrupt the background check. */ }
+        finally { checkingLogin = false; }
     }
     void ShowStatus(string code, string message)
     {
@@ -112,7 +144,7 @@ sealed class LoginWindow : Form
     {
         note.Text = "正在打开 Google 登录页…";
         loadTimer.Stop(); loadTimer.Start();
-        Web.Navigate(Studio + "/");
+        Web.Navigate(GoogleLogin);
     }
 
     bool AtStudio() => Uri.TryCreate(Web.Source, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority) == Studio;
@@ -151,12 +183,13 @@ sealed class LoginWindow : Form
                 }
                 else if (Visible && dialog != null) { loadTimer.Stop(); loadTimer.Start(); }
             };
-            Web.NavigationCompleted += (s, e) =>
+            Web.NavigationCompleted += async (s, e) =>
             {
                 if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
                 loadTimer.Stop();
                 if (e.IsSuccess) ShowStatus("navigation_ok", LoginHint);
                 else ShowStatus("navigation_" + e.WebErrorStatus, "页面加载失败（" + e.WebErrorStatus + "）。请重试。");
+                await RefreshLoginStatus();
             };
             Web.ProcessFailed += (s, e) =>
             {
@@ -192,7 +225,7 @@ sealed class LoginWindow : Form
         {
             try { output.WriteLine(json.Serialize(new { error = "无法初始化 WebView2，请安装或更新 Microsoft Edge WebView2 Runtime。" })); } catch { }
         }
-        finally { exiting = true; loadTimer.Dispose(); view.Dispose(); Application.ExitThread(); }
+        finally { exiting = true; loginTimer.Dispose(); loadTimer.Dispose(); view.Dispose(); Application.ExitThread(); }
     }
 
     void ReportBlocked(string url)
@@ -208,7 +241,7 @@ sealed class LoginWindow : Form
                     ? host
                     : "other-https";
         }
-        ShowStatus("navigation_blocked " + destination, "客户端拦截了不受信任的跳转。请用默认浏览器打开。");
+        ShowStatus("navigation_blocked " + destination, "已阻止外部跳转。若已登录 Google，可直接点击「完成登录」。");
     }
 
     static bool AllowedNavigation(string url)
@@ -223,7 +256,7 @@ sealed class LoginWindow : Form
 
     static bool Allowed(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort || !String.IsNullOrEmpty(uri.UserInfo)) return false;
         return uri.Host == "google.com" || uri.Host.EndsWith(".google.com", StringComparison.OrdinalIgnoreCase);
     }
     async Task<string> Header(string uri) =>
@@ -232,7 +265,7 @@ sealed class LoginWindow : Form
     async Task<object> Dispatch(Dictionary<string, object> r)
     {
         var op = (string)r["op"];
-        if (op == "check") return new { version = Web.Environment.BrowserVersionString };
+        if (op == "check") return new { version = Web.Environment.BrowserVersionString, signedIn = await HasGoogleLogin() };
         if (op == "seed")
         {
             foreach (Dictionary<string, object> row in (System.Collections.IEnumerable)r["rows"])
@@ -255,9 +288,12 @@ sealed class LoginWindow : Form
         if (op == "login")
         {
             dialog = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Show(); Activate(); OpenLoginPage();
-            bool ok = await dialog.Task; loadTimer.Stop(); Hide(); dialog = null;
-            if (!ok) return new { error = "已取消登录" };
+            try
+            {
+                Show(); Activate(); OpenLoginPage(); loginTimer.Start();
+                if (!await dialog.Task) return new { error = "已取消登录" };
+            }
+            finally { loginTimer.Stop(); loadTimer.Stop(); Hide(); dialog = null; }
         }
         object meta = null;
         if (op == "sign")
@@ -291,7 +327,12 @@ sealed class LoginWindow : Form
         }
         else if (op == "material" || op == "login")
         {
-            if (AtStudio()) meta = json.DeserializeObject(await Web.ExecuteScriptAsync("window.__ggSignerBridge?.status()"));
+            if (AtStudio())
+            {
+                // Metadata is optional. Navigation during confirmation must not invalidate a login.
+                try { meta = json.DeserializeObject(await Web.ExecuteScriptAsync("window.__ggSignerBridge?.status()")); }
+                catch (Exception) when (op == "login") { meta = null; }
+            }
         }
         else throw new InvalidDataException();
         return new { upstream = await Header(Rpc), studio = await Header(Studio), agent = Web.Settings.UserAgent, meta };
