@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
@@ -53,7 +52,7 @@ internal val accent
 internal val red
     @Composable get() = colors.error
 
-private class Frame(val scope: WindowScope, val state: WindowState, val close: () -> Unit) {
+private class Frame(val scope: FrameWindowScope, val state: WindowState, val close: () -> Unit) {
     fun toggle() {
         state.placement =
             if (state.placement == WindowPlacement.Maximized) WindowPlacement.Floating
@@ -68,15 +67,11 @@ private fun Header(content: @Composable () -> Unit) {
     val frame = LocalFrame.current
     if (frame == null) content()
     else
-        with(frame.scope) {
-            WindowDraggableArea(
-                Modifier.fillMaxWidth().pointerInput(frame) {
-                    detectTapGestures(onDoubleTap = { frame.toggle() })
-                }
-            ) {
-                content()
-            }
-        }
+        Box(
+            Modifier.fillMaxWidth()
+                .pointerInput(frame) { detectTapGestures(onDoubleTap = { frame.toggle() }) }
+                .dragTitleBar(frame.scope.window)
+        ) { content() }
 }
 
 @Composable
@@ -157,6 +152,8 @@ class Navigation {
     var quota by mutableStateOf(false)
     var account by mutableStateOf<String?>(null)
     var record by mutableStateOf(0)
+    var callStatus by mutableIntStateOf(0)
+    var oldestFirst by mutableStateOf(false)
     var edit by mutableStateOf<Account?>(null)
     var sorting by mutableStateOf(false)
     var emails by mutableStateOf(false)
@@ -172,6 +169,8 @@ class Navigation {
         account = null
         filter = ""
         record = 0
+        callStatus = 0
+        oldestFirst = false
         emails = false
     }
 
@@ -286,6 +285,7 @@ fun main() {
                 onCloseRequest = { if (canHide) visible = false else exitApplication() },
                 visible = visible,
                 undecorated = true,
+                transparent = true,
                 title = "GGGateway",
                 icon = icon,
                 state = windowState,
@@ -309,7 +309,7 @@ fun main() {
                         Appearance.LIGHT -> false
                         else -> isSystemInDarkTheme()
                     }
-                DesktopScreen(scale, dark, foreground) {
+                DesktopScreen(scale, dark, foreground, rounded = windowState.placement == WindowPlacement.Floating) {
                     val frame =
                         remember(window, canHide) {
                             Frame(this@Window, windowState) {
@@ -456,7 +456,7 @@ fun App(
                                 when (n.tab) {
                                     0 -> Overview(rt, p, n, phase)
                                     1 -> Accounts(rt, p, n)
-                                    2 -> History(rt, n)
+                                    2 -> History(rt, n, p.config.saveCaptures)
                                     else -> Settings(rt, p.config, n, hide, quit)
                                 }
                             }

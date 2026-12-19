@@ -66,7 +66,7 @@ private val selectedSetting = compositionLocalOf { "" }
 private fun Setting(
     icon: ImageVector,
     title: String,
-    value: String,
+    value: String? = null,
     first: Boolean = false,
     expand: Boolean = false,
     go: () -> Unit,
@@ -95,7 +95,8 @@ private fun Setting(
             fontSize = 15.sp,
             color = if (selectedSetting.current == title) accent else ink,
         )
-        Text(value, maxLines = 1, fontSize = 12.sp, color = if (expand) accent else gray)
+        if (value != null)
+            Text(value, maxLines = 1, fontSize = 12.sp, color = if (expand) accent else gray)
         if (expand)
             Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(18.dp), tint = accent)
         else Next()
@@ -138,10 +139,10 @@ fun Settings(
                         Setting(BridgeIcons.Moon, "后台运行", "系统托盘") { n.setting = "后台运行" }
                         Setting(
                             BridgeIcons.Bolt,
-                            "签名与重试",
-                            if (c.autoRetry) "完整网页 · 重试 ${c.retryCount} 次" else "完整网页",
+                            "重试与心跳",
+                            if (c.autoRetry) "最多重试 ${c.retryCount} 次" else "不重试",
                         ) {
-                            n.setting = "签名与重试"
+                            n.setting = "重试与心跳"
                         }
                         Setting(
                             BridgeIcons.Chart,
@@ -220,7 +221,7 @@ fun Settings(
                                     Hint("放大窗口可显示 ${display.requested}%", Modifier.padding(12.dp))
                             }
                         }
-                        Setting(BridgeIcons.InfoCircle, "关于", APP_VERSION) { n.setting = "关于" }
+                        Setting(BridgeIcons.InfoCircle, "关于") { n.setting = "关于" }
                     }
                 }
             }
@@ -264,7 +265,7 @@ fun ServiceOptions(
                                 p.copy(
                                     config =
                                         when (name) {
-                                            "签名与重试" ->
+                                            "重试与心跳" ->
                                                 p.config.copy(
                                                     autoRetry = value.autoRetry,
                                                     retryCount = value.retryCount,
@@ -334,9 +335,10 @@ fun ServiceOptions(
             }
             "后台运行" ->
                 Panel {
-                    Lead("Windows 系统托盘")
-                    Hint("关闭主窗口时保留后台服务。双击托盘图标可恢复窗口，右键可管理服务或退出。")
-                    if (LocalTrayAvailable.current) Button(hide) { Text("收起到托盘") }
+                    if (LocalTrayAvailable.current) {
+                        Hint("关闭窗口后服务继续运行。双击托盘图标可恢复窗口。")
+                        Button(hide) { Text("收起到托盘") }
+                    }
                     Tiny("退出 GGGateway") { quit() }
                 }
             "关于" -> {
@@ -344,8 +346,7 @@ fun ServiceOptions(
                 Panel {
                     GatewayBrandMark(Modifier.size(54.dp))
                     Lead("GGGateway  $APP_VERSION")
-                    Hint("Windows x64   ·   AGPL-3.0")
-                    Hint("基于 GoldenglowMeow/GGGateway 的桌面移植。系统浏览器可打开 Google 账号页，不能自动同步登录状态。")
+                    Hint("基于 GoldenglowMeow/GGGateway · AGPL-3.0")
                     Tiny("打开 GitHub 仓库") {
                         rt.perform {
                             java.awt.Desktop.getDesktop()
@@ -355,10 +356,8 @@ fun ServiceOptions(
                     Tiny("退出 GGGateway") { quit() }
                 }
             }
-            "签名与重试" ->
+            "重试与心跳" ->
                 Panel {
-                    Lead("完整网页兼容")
-                    Hint("通过 Windows WebView2 独立加载各账号的 AI Studio 网页。")
                     SwitchLine("失败后自动重试", c.autoRetry) { c = c.copy(autoRetry = it) }
                     if (c.autoRetry) {
                         Step("最多重试次数", c.retryCount, 1..5) { c = c.copy(retryCount = it) }

@@ -74,6 +74,7 @@ private val dateFormat = DateTimeFormatter.ofPattern("MM-dd").withZone(ZoneId.sy
 internal class CallReport(
     val matched: Int,
     val successes: Int,
+    val failures: Int,
     val groups: Map<String, List<InvocationRecord>>,
     val counts: InvocationCounts,
     val cancelled: Int,
@@ -83,9 +84,12 @@ internal class CallReport(
     val cached: Long,
     val thinking: Long,
 ) {
+    val completed get() = counts.success + counts.errors
+
     companion object {
         val empty =
             CallReport(
+                0,
                 0,
                 0,
                 emptyMap(),
@@ -108,6 +112,7 @@ internal suspend fun CycleIndex.report(
     val context = currentCoroutineContext()
     var matched = 0
     var ok = 0
+    var errors = 0
     var cancelled = 0
     var ttftSum = 0L
     var ttftCount = 0
@@ -125,6 +130,7 @@ internal suspend fun CycleIndex.report(
         if (
             query.isNotEmpty() &&
                 !r.model.contains(query, true) &&
+                !r.upstreamModel.contains(query, true) &&
                 !r.accountLabel.contains(query, true) &&
                 !r.id.contains(query, true) &&
                 r.error?.contains(query, true) != true
@@ -133,7 +139,9 @@ internal suspend fun CycleIndex.report(
         matched++
         val success = r.status == InvocationStatus.SUCCESS
         if (success) ok++
-        if (status != 0 && success != (status == 1)) continue
+        val failed = r.status == InvocationStatus.ERROR
+        if (failed) errors++
+        if ((status == 1 && !success) || (status == 2 && !failed)) continue
         if (r.status == InvocationStatus.CANCELLED) cancelled++
         r.ttftMs?.let {
             ttftSum += it
@@ -156,6 +164,7 @@ internal suspend fun CycleIndex.report(
     return CallReport(
         matched,
         ok,
+        errors,
         groups,
         InvocationCounts.calculate(rows),
         cancelled,

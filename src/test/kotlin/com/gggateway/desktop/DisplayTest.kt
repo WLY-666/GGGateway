@@ -1,6 +1,8 @@
 package com.gggateway.desktop
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -15,6 +17,56 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class DisplayTest {
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun windowCornersUsePartialAlphaOnlyWhenFloating() {
+        for (dpi in listOf(1f, 1.25f, 1.5f, 2f)) {
+            var rounded by mutableStateOf(true)
+            val scene = ImageComposeScene(96, 96, density = Density(dpi)) {
+                Box(Modifier.fillMaxSize().windowCorners(rounded).background(Color.White))
+            }
+            try {
+                for (floating in listOf(true, false, true)) {
+                    rounded = floating
+                    scene.render().close()
+                    val image = scene.render().use { frame ->
+                        checkNotNull(frame.encodeToData()).use {
+                            javax.imageio.ImageIO.read(it.bytes.inputStream())
+                        }
+                    }
+                    for (x in listOf(0, 95)) for (y in listOf(0, 95)) {
+                        fun alpha(i: Int, j: Int) = image.getRGB(kotlin.math.abs(x-i), kotlin.math.abs(y-j)) ushr 24
+                        assertEquals(if (floating) 0 else 255, alpha(0, 0))
+                        assertEquals(255, alpha(30, 0))
+                        val partial = (0..24).sumOf { i -> (0..24).count { j -> alpha(i, j) in 1..254 } }
+                        if (floating) assertTrue(partial >= 8, "dpi=$dpi x=$x y=$y blended=$partial")
+                        else assertEquals(0, partial)
+                    }
+                }
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @OptIn(InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+    @Test
+    fun zoomKeysStepThroughPreferenceWhileWindowIsSmall() {
+        val scale = DisplayScale(150)
+        scale.actual = appliedZoom(scale.requested, 760f, 510f)
+        fun press(key: Key) {
+            assertTrue(scale.shortcut(KeyEvent(key = key, type = KeyEventType.KeyDown, isCtrlPressed = true)))
+        }
+        press(Key.Equals)
+        assertEquals(175, scale.selected)
+        press(Key.NumPadAdd)
+        assertEquals(200, scale.selected)
+        press(Key.Minus)
+        assertEquals(175, scale.selected)
+        press(Key.Zero)
+        assertEquals(0, scale.selected)
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
     fun cachedUpdateDoesNotInterruptBackgroundOperation() {
@@ -386,9 +438,9 @@ class DisplayTest {
                 ) {
                     val nav =
                         Navigation().apply {
-                            if (tab == 5) {
+                            if (tab == 5 || tab == 6) {
                                 go(3)
-                                setting = "关于"
+                                setting = if (tab == 5) "关于" else "重试与心跳"
                             } else if (tab != 4) go(tab)
                             else
                                 openCall(
@@ -440,7 +492,7 @@ class DisplayTest {
                         else prefs
                     val scene =
                         ImageComposeScene(w, h, density = Density(dpi)) {
-                            DesktopScreen(scale, dark, true) {
+                            DesktopScreen(scale, dark, true, rounded = true) {
                                 App(rt, content, nav, GatewayPhase.STOPPED, {}, {})
                             }
                         }
@@ -462,6 +514,7 @@ class DisplayTest {
                 preview(1240, 1090, 1f, 4, true)
                 preview(1120, 820, 1f, 5)
                 preview(760, 510, 1f, 5, true)
+                preview(760, 510, 1f, 6)
                 preview(760, 510, 1f, 4)
                 for (tab in 0..3) preview(784, 525, 1f, tab)
                 preview(1680, 1110, 1.5f, 0)

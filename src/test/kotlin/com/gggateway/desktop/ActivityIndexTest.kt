@@ -7,6 +7,39 @@ import kotlinx.coroutines.runBlocking
 
 class ActivityIndexTest {
     @Test
+    fun onlyFinishedCallsAffectSuccessRateAndOnlyErrorsMatchFailureFilter() = runBlocking {
+        val records = InvocationStatus.entries.map {
+            InvocationRecord(status = it, model = "alias", upstreamModel = "Target")
+        }
+        val index = CycleIndex(records)
+        val all = index.report("target", 0, false)
+        assertEquals(4, all.matched)
+        assertEquals(2, all.completed)
+        assertEquals(1, all.successes)
+        assertEquals(1, all.failures)
+        assertEquals(1, all.cancelled)
+        val failed = index.report("alias", 2, false)
+        assertEquals(InvocationStatus.ERROR, failed.groups.values.flatten().single().status)
+    }
+
+    @Test
+    fun detailReturnPreservesFiltersUntilOpeningANewList() {
+        val nav = Navigation()
+        nav.calls("demo")
+        nav.callStatus = 2
+        nav.oldestFirst = true
+        nav.openCall(InvocationRecord())
+        nav.page = ""
+        assertEquals(2, nav.callStatus)
+        assertTrue(nav.oldestFirst)
+        assertEquals("demo", nav.filter)
+        nav.calls()
+        assertEquals(0, nav.callStatus)
+        assertFalse(nav.oldestFirst)
+        assertEquals("", nav.filter)
+    }
+
+    @Test
     fun streamFramesDoNotInvalidateHistory() {
         val r = InvocationRecord(status = InvocationStatus.ACTIVE, accountId = "A")
         fun signature(row: InvocationRecord) = mapOf(row.id to row).activeRows()
@@ -115,7 +148,9 @@ class ActivityIndexTest {
         assertEquals(2500, results.successes)
         assertEquals(2500, results.counts.total)
         assertEquals("r-9996", results.groups.values.first().first().id)
-        assertEquals(2500, data.report("Alph", 2, false).cancelled)
+        assertEquals(2500, data.report("Alph", 0, false).cancelled)
+        assertEquals(0, data.report("Alph", 2, false).counts.total)
+        assertEquals(2500, data.report("Demo", 2, false).counts.total)
         assertEquals(0, data.report("missing", 0, false).counts.total)
     }
 }

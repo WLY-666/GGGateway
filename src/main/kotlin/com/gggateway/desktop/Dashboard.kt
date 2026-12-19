@@ -69,13 +69,6 @@ fun BrandTitle(action: () -> Unit) {
             fontSize = 29.sp,
             letterSpacing = (-0.7).sp,
         )
-        if (!LocalCompact.current)
-            Text(
-                APP_VERSION,
-                Modifier.alignBy(FirstBaseline).padding(start = 5.dp),
-                color = gray,
-                style = MaterialTheme.typography.labelMedium,
-            )
     }
 }
 

@@ -26,17 +26,26 @@ object FrameProbe {
         desktopRendering()
         val nav = Navigation()
         lateinit var w: ComposeWindow
+        val backdrop = javax.swing.JFrame().apply {
+            isUndecorated = true
+            isAutoRequestFocus = false
+            contentPane.background = java.awt.Color(204, 102, 51)
+        }
+        var rounded by mutableStateOf(true)
         fun edt(fn: () -> Unit) = SwingUtilities.invokeAndWait(fn)
         try {
             edt {
                 w = ComposeWindow()
                 w.isUndecorated = true
+                w.isTransparent = true
                 w.isAutoRequestFocus = false
                 w.title = "GGGateway · 显示测试"
                 w.setSize(1120, 760)
                 w.setLocationRelativeTo(null)
+                backdrop.setBounds(w.x - 8, w.y - 8, w.width + 16, w.height + 16)
+                backdrop.isVisible = true
                 w.setContent {
-                    DesktopScreen(scale, false, true) {
+                    DesktopScreen(scale, false, true, rounded = rounded) {
                         Box(
                             Modifier.fillMaxSize().drawWithContent {
                                 drawContent()
@@ -68,8 +77,23 @@ object FrameProbe {
                     java.awt.Frame.MAXIMIZED_BOTH,
                     java.awt.Frame.NORMAL,
                 )) {
-                edt { w.extendedState = mode }
+                edt {
+                    rounded = mode == java.awt.Frame.NORMAL
+                    w.extendedState = mode
+                }
                 Thread.sleep(if (mode == java.awt.Frame.MAXIMIZED_BOTH) 650 else 900)
+                if (mode == java.awt.Frame.NORMAL && "--check-corners" in args) {
+                    val region = Rectangle(w.x, w.y, 24, 24)
+                    val corner = Robot().createMultiResolutionScreenCapture(region)
+                        .resolutionVariants.last() as java.awt.image.BufferedImage
+                    val folder = File("build/previews").apply { mkdirs() }
+                    javax.imageio.ImageIO.write(corner, "png", folder.resolve("window-corner.png"))
+                    val shades = (0 until corner.width).flatMap { x ->
+                        (0 until corner.height).map { y -> corner.getRGB(x, y) }
+                    }.distinct()
+                    println("Window corner: ${shades.size} colors, outside=${shades.first().toUInt().toString(16)}")
+                    check(shades.size > 4) { "Expected blended corner pixels" }
+                }
                 val lag = mutableListOf<Long>()
                 edt { frames.clear() }
                 val end = System.nanoTime() + 1400000000L
@@ -80,10 +104,12 @@ object FrameProbe {
                 }
                 edt {
                     val times = frames.zipWithNext { a, b -> b - a }
-                    if (mode == java.awt.Frame.NORMAL)
+                    if (mode == java.awt.Frame.NORMAL) {
                         check(w.width == 1120 && w.height == 760) {
                             "Floating size was not restored"
                         }
+                    }
+                    check(w.isTransparent && w.shape == null)
                     fun p95(list: List<Long>) =
                         list.sorted().getOrNull(list.size * 95 / 100)?.div(1000000.0)
                     println(
@@ -92,7 +118,10 @@ object FrameProbe {
                 }
             }
         } finally {
-            edt { w.dispose() }
+            edt {
+                w.dispose()
+                backdrop.dispose()
+            }
             rt.close()
             root.deleteRecursively()
         }

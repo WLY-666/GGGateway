@@ -76,21 +76,21 @@ internal fun UpdateSettings(updates: ReleaseUpdateCoordinator) {
         SwitchLine("自动检查更新", automatic) {
             if (updates.setAutoCheckEnabled(it)) scope.launch { updates.check() }
         }
-        Hint("启动时和运行期间每天检查一次 GitHub 正式版。下载和安装前均会询问。")
+        if (automatic) Hint("每天检查一次，下载和安装前会询问。")
         HorizontalDivider()
         val current = status
-        Hint(
+        val message =
             when (current) {
-                Status.Idle -> "当前版本 $APP_VERSION"
+                Status.Idle -> null
                 Status.Checking -> "正在检查更新…"
-                Status.Current -> "$APP_VERSION 已是最新版本"
+                Status.Current -> "已是最新版本"
                 Status.Failed -> "检查失败，请检查网络连接后重试。"
                 is Status.Available ->
                     "可更新至 v${current.version}" +
                         (if (current.skipped) "（已跳过提醒）" else "") +
                         (if (current.checkFailed) " · 检查失败，显示上次结果" else "")
             }
-        )
+        if (message != null) Hint(message)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledTonalButton(
                 { scope.launch { updates.check(manual = true) } },

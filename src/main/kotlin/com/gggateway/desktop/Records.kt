@@ -186,27 +186,33 @@ private fun Metric(mod: Modifier, title: String, value: String, detail: String) 
 }
 
 @Composable
-fun History(rt: DesktopRuntime, n: Navigation) {
+fun History(rt: DesktopRuntime, n: Navigation, saveCaptures: Boolean) {
+    val categories = listOf("调用记录", "请求与响应", "运行日志")
     Toolbar("记录") {
         Box(Modifier.width(400.dp)) {
-            Segments(listOf("调用记录", "请求与响应", "运行日志"), n.record) {
+            Segments(categories, n.record) {
                 n.record = it
                 n.filter = ""
             }
         }
         IconButton({
+            val category = n.record
             if (
                 JOptionPane.showConfirmDialog(
                     null,
-                    "确定清空当前分类的记录？",
+                    "确定清空「${categories[category]}」？",
                     "清空",
                     JOptionPane.YES_NO_OPTION,
                 ) == JOptionPane.YES_OPTION
             )
                 rt.perform("已清空") {
-                    when (n.record) {
+                    when (category) {
                         0 -> rt.calls.clearCompleted()
-                        1 -> rt.captures.clear()
+                        1 -> try {
+                            rt.captures.clear()
+                        } catch (e: java.io.IOException) {
+                            throw IllegalStateException("请求与响应未完全清空，请检查文件占用和目录权限后重试。", e)
+                        }
                         else -> rt.logs.clear(all = true)
                     }
                 }
@@ -214,8 +220,8 @@ fun History(rt: DesktopRuntime, n: Navigation) {
             Icon(Icons.Outlined.Delete, "清空当前分类", tint = gray)
         }
     }
-    var status by remember { mutableStateOf(0) }
-    var order by remember { mutableStateOf(false) }
+    val status = n.callStatus
+    val order = n.oldestFirst
     val inputQuery = n.filter
     val q by
         produceState(inputQuery.trim(), inputQuery) {
@@ -278,7 +284,15 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                                     }
                                 }
                     }
-                if (items.isEmpty()) Panel { Hint("暂无匹配的记录。可在「设置 → 请求与响应」中开启本地记录。") }
+                if (items.isEmpty()) Panel {
+                    Hint(
+                        when {
+                            q.isNotEmpty() -> "暂无匹配的记录"
+                            saveCaptures -> "暂无请求与响应记录"
+                            else -> "可在「设置 → 请求与响应」中开启记录"
+                        }
+                    )
+                }
                 ListPanel {
                     items(items, key = { it.id }) { c ->
                         var open by remember { mutableStateOf(false) }
@@ -324,7 +338,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                             }
                     }
                 val ok = report.successes
-                val failures = report.matched - ok
+                val failures = report.failures
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -344,7 +358,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                                     .background(
                                         if (status == i) colors.surface else Color.Transparent
                                     )
-                                    .clickable { status = i }
+                                    .clickable { n.callStatus = i }
                                     .padding(vertical = 8.dp),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelMedium,
@@ -353,7 +367,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                     }
                     Spacer(Modifier.weight(1f))
                     FilledTonalButton(
-                        { order = !order },
+                        { n.oldestFirst = !order },
                         contentPadding = PaddingValues(horizontal = 9.dp),
                         shape = RoundedCornerShape(9.dp),
                         colors =
@@ -370,7 +384,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                     item {
                         val cancelled = report.cancelled
                         val success = report.counts.success
-                        val total = report.counts.total - cancelled
+                        val total = report.completed
                         val input = report.input
                         val output = report.output
                         fun pct(num: Long, den: Long) =
@@ -379,7 +393,7 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Metric(
                                 Modifier.weight(1f),
-                                "调用",
+                                "本周期调用",
                                 "${report.counts.total} 次",
                                 "成功率 ${pct(success.toLong(),total.toLong())} · 取消 $cancelled",
                             )
@@ -403,7 +417,6 @@ fun History(rt: DesktopRuntime, n: Navigation) {
                             )
                         }
                     }
-                    item { Hint("本额度周期 · 共 ${report.counts.total} 条") }
                     report.groups.forEach { (date, records) ->
                         item(key = "date-$date", contentType = "heading") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

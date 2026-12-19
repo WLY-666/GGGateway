@@ -2,15 +2,20 @@
 
 Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访问、局域网及 Cloudflare Tunnel。可独立运行，无需连接手机。
 
-**Windows v0.1.7**　[GitHub 最新正式版](https://github.com/WLY-666/GGGateway/releases/latest)　·　[下载安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/latest/download/SHA256SUMS.txt)　·　[更新日志](CHANGELOG.md)
+**Windows v0.1.8**　[GitHub 最新正式版](https://github.com/WLY-666/GGGateway/releases/latest)　·　[下载安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/latest/download/SHA256SUMS.txt)　·　[更新日志](CHANGELOG.md)
 
 ![Windows 桌面概览](docs/overview.png)
 
-## v0.1.7 更新亮点
+## v0.1.8 更新亮点
 
-- **Token 构成**　调用详情用彩色分段条显示未缓存输入、缓存命中、思考和输出正文的数量与占比。有工具输入时单独列出。缓存命中率按总输入计算，思考占比按总输出计算。
-- **请求信息**　点击复制图标可复制请求 ID。查看路径、客户端与上游模型、思考配置、账号、重试和续写、切换账号次数、结束原因、工具、错误类型及搜索来源。旧记录也能显示已保存的字段，无需开启正文留存。
-- **检查更新**　在「设置 → 关于」管理自动检查、手动检查和安装。下载、校验与安装确认都在应用内完成。
+- **窗口操作**　拖动最大化窗口的标题栏空白处，窗口会恢复原来的大小并跟随鼠标。普通窗口使用抗锯齿圆角，最大化时四角贴合工作区。
+- **缩放与设置**　小窗口下，缩放快捷键按所选档位调整。版本号移至「设置 → 关于」，自动重试和流式响应心跳集中在「设置 → 重试与心跳」。
+- **调用记录**　支持按上游模型名搜索，从详情返回时保留筛选和排序。「失败」只统计出错的请求，进行中和已取消的请求不参与成功率计算。
+- **本地存储**　修复写入大记录时可能误删最新调用的问题。清空前会显示具体分类，未能删除的请求与响应仍会留在列表中。
+
+## 调用详情
+
+点击「概览」或「记录」中的调用，可查看 Token 构成、客户端与上游模型、重试与续写、结束原因和执行时间线，也可复制请求 ID。查看这些信息无需开启请求与响应正文留存。
 
 ![深色模式调用详情，使用演示数据](docs/details.png)
 
@@ -24,7 +29,9 @@ Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访�
 
 ## 检查与安装更新
 
-从 v0.1.6 或更早版本升级时，请先手动安装 v0.1.7 或解压新版。自 v0.1.7 起，应用默认在启动和后台运行期间检查本仓库的 GitHub 正式版。成功检查后 24 小时内复用结果。可在「设置 → 关于」关闭自动检查，或随时点击「检查更新」。检查请求携带应用版本，不发送账号、密钥或调用内容。
+使用 v0.1.7 的用户可在「设置 → 关于」点击「检查更新」。从 v0.1.6 或更早版本升级时，请先退出旧版，再手动安装 v0.1.8 或解压新版。
+
+应用默认在启动和后台运行期间检查本仓库的 GitHub 正式版。成功检查后 24 小时内复用结果。可在「设置 → 关于」关闭自动检查。检查请求携带应用版本，不发送账号、密钥或调用内容。
 
 1. 发现新版本时，选择「下载更新」「稍后」或「跳过此版本」。稍后会等到下次启动再提醒。跳过后仍可在「关于」中选择「查看更新」。
 2. 下载时可以取消。程序会核对文件大小和 SHA-256。GitHub API 限流时，通过正式版下载地址和同一版本的 `SHA256SUMS.txt` 复核。校验不通过时不会启动安装程序。
@@ -32,7 +39,9 @@ Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访�
 
 更新偏好和检查结果保存在 `%LOCALAPPDATA%\GGGateway\updates.properties`。下载文件位于同级 `updates` 目录，应用下次启动时清理。
 
-## 显示和缩放
+## 窗口操作与缩放
+
+双击标题栏空白处可切换最大化和还原。最大化时，按住标题栏空白处拖动即可还原并继续移动，无需松开鼠标。
 
 默认跟随 Windows 显示缩放，并根据可用工作区选择起始窗口大小。可以在「设置 → 通用 → 界面缩放」选用自动或 80% 至 200% 的固定档位。应用内缩放只影响主窗口。登录窗口使用 Windows 的[按显示器 DPI 缩放](https://learn.microsoft.com/zh-cn/dotnet/desktop/winforms/high-dpi-support-in-windows-forms)。
 

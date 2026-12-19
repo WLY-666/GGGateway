@@ -27,6 +27,37 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ParityRegressionTest {
+    @Test fun sameDayRolloverKeepsNewestCallWithinOneMiB() = runBlocking {
+        withDirectory { dir ->
+            val config = GatewayConfig(invocationLimitMB = 1)
+            val store = InvocationStore(dir) { config }
+            val older = InvocationRecord(status = InvocationStatus.SUCCESS, error = "测".repeat(190_000))
+            val newer = older.copy(id = "newest", startedAt = older.startedAt + 1)
+            store.finish(older)
+            store.finish(newer)
+            assertEquals(1, store.savedCount.value)
+            assertEquals(newer.id, store.query(0).single().id)
+            assertEquals(newer.id, InvocationStore(dir) { config }.recent().single().id)
+        }
+    }
+
+    @Test fun failedCaptureDeletionKeepsRemainingRowsVisibleOnWindows() = runBlocking {
+        if (File.separatorChar != '\\') return@runBlocking
+        withDirectory { dir ->
+            val store = RawTrafficStore(dir) { GatewayConfig(saveCaptures = true) }
+            val ids = List(2) { UUID.randomUUID().toString() }
+            ids.forEach { assertEquals(it, store.save(CapturedTraffic(CaptureSummary(id = it)))) }
+            val locked = dir.resolve("${ids.first()}.json")
+            Files.newInputStream(locked.toPath(), com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE).use {
+                assertFailsWith<IOException> { store.clear() }
+                assertEquals(ids.first(), store.summaries.value.single().id)
+                assertNotNull(store.detail(ids.first()))
+            }
+            store.clear()
+            assertTrue(store.summaries.value.isEmpty())
+        }
+    }
+
     @Test fun allHistoryIncludesPreviousQuotaDaysAndFiltersAccounts() = runBlocking {
         withDirectory { dir ->
             val config = GatewayConfig(invocationDays = 7)

@@ -279,7 +279,6 @@ fun Accounts(rt: DesktopRuntime, p: GatewayPreferences, n: Navigation) {
                     if (list.isEmpty())
                         Panel(padding = 22, spacing = 16) {
                             Lead("添加第一个账号")
-                            Hint("每个账号使用独立的登录环境。登录后可在这里管理账号顺位、状态和模型额度。")
                             Button({ n.add() }) {
                                 Icon(Icons.Outlined.Add, null, Modifier.size(17.dp))
                                 Text(" 添加账号")
@@ -447,7 +446,6 @@ fun AddAccount(rt: DesktopRuntime, n: Navigation, p: GatewayPreferences) {
         Field("账号名称（可选）", label) { label = it.take(50) }
         Panel(spacing = 14) {
             if (!importing) {
-                Hint("完成 Google 验证后会自动返回。若页面停留，请点击「完成登录」。无需打开 AI Studio。")
                 Button({ submit(null) }, Modifier.fillMaxWidth(), enabled = !n.pending) {
                     Icon(BridgeIcons.Globe, null, Modifier.size(18.dp))
                     Text(if (n.pending) "  正在登录…" else "  网页登录")

@@ -335,8 +335,9 @@ class InvocationStore(private val dir: File, private val config: () -> GatewayCo
                     val budgetBytes = settings.invocationLimitMB.coerceIn(1, 1024) * MEBIBYTE
                     if (retainedRecord) {
                         val line = gatewayJson.encodeToString(record)
-                        if (line.toByteArray().size + 1L <= budgetBytes) {
-                            appendEncoded(record, line)
+                        val lineBytes = line.toByteArray().size + 1L
+                        if (lineBytes <= budgetBytes) {
+                            appendEncoded(record, line, lineBytes)
                         } else {
                             retainedRecord = false
                             memory.removeAll { it.id == record.id }
@@ -501,11 +502,13 @@ class InvocationStore(private val dir: File, private val config: () -> GatewayCo
         return latest.sortedWith(recentOrder.reversed())
     }
 
-    private fun appendEncoded(record: InvocationRecord, encodedLine: String) {
+    private fun appendEncoded(record: InvocationRecord, encodedLine: String, lineBytes: Long) {
         dir.mkdirs()
         val day = QuotaDay.key(Instant.ofEpochMilli(record.latestActivityAt))
         val existing = segments().lastOrNull { it.name.startsWith(day) }
-        val segment = if (existing != null && existing.length() < MEBIBYTE) existing else {
+        // Roll before appending. Pruning removes whole segments, including their newest line.
+        // Allow one extra separator when recovering a partially written last line.
+        val segment = if (existing != null && existing.length() + lineBytes + 1L <= MEBIBYTE) existing else {
             val number = existing?.name?.substringAfterLast('-')?.substringBefore('.')?.toIntOrNull() ?: 0
             dir.resolve("$day-${(number + 1).toString().padStart(5, '0')}.jsonl")
         }
@@ -1110,8 +1113,17 @@ class RawTrafficStore(private val dir: File, private val config: () -> GatewayCo
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            dir.files().filter { it.extension in setOf("json", "summary", "tmp") }.forEach { it.delete() }
-            records.value = emptyList()
+            val files = dir.listFiles() ?: if (Files.notExists(dir.toPath())) emptyArray()
+                else throw IOException("无法读取请求与响应目录。")
+            val extensions = setOf("json", "summary", "tmp")
+            var failed = false
+            for (entry in files) {
+                if (entry.isFile && entry.extension in extensions && !entry.delete() && entry.exists()) {
+                    failed = true
+                }
+            }
+            records.value = if (failed) records.value.filter { file(it.id)?.isFile == true } else emptyList()
+            if (failed) throw IOException("有部分请求与响应记录无法删除。")
         }
     }
 

@@ -5,6 +5,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.*
@@ -19,7 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.serialization.Serializable
 
-internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.7")
+internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.8")
 internal val LocalForeground = compositionLocalOf { true }
 internal val LocalCompact = compositionLocalOf { false }
 internal val LocalDisplay = compositionLocalOf<DisplayScale> { error("Missing desktop scale") }
@@ -81,9 +87,9 @@ internal class DisplayScale(initial: Int, val automatic: Int = 100) {
             when (e.key) {
                 Key.Plus,
                 Key.Equals,
-                Key.NumPadAdd -> zoomSteps.firstOrNull { it > actual } ?: 200
+                Key.NumPadAdd -> zoomSteps.firstOrNull { it > requested } ?: 200
                 Key.Minus,
-                Key.NumPadSubtract -> zoomSteps.lastOrNull { it < actual } ?: 80
+                Key.NumPadSubtract -> zoomSteps.lastOrNull { it < requested } ?: 80
                 Key.Zero,
                 Key.NumPad0 -> 0
                 else -> return false
@@ -123,15 +129,32 @@ private val desktopType by lazy {
     )
 }
 
+// Clear the outside once after all surfaces have been painted, preserving edge alpha.
+internal fun Modifier.windowCorners(rounded: Boolean): Modifier =
+    if (!rounded) this
+    else drawWithCache {
+        val bounds = Rect(Offset.Zero, size)
+        val outside = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(bounds)
+            addRoundRect(RoundRect(bounds, CornerRadius(12.dp.toPx())))
+        }
+        onDrawWithContent {
+            drawContent()
+            drawPath(outside, Color.Transparent, blendMode = BlendMode.Clear)
+        }
+    }
+
 @Composable
 internal fun DesktopScreen(
     scale: DisplayScale,
     dark: Boolean,
     foreground: Boolean,
+    rounded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val palette = remember(dark) { bridgeColors(dark) }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowCorners(rounded)) {
         val platform = LocalDensity.current
         val zoom = appliedZoom(scale.requested, maxWidth.value, maxHeight.value)
         val density =
