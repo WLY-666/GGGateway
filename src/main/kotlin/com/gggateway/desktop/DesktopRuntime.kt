@@ -53,6 +53,16 @@ class DesktopRuntime(val root: File, host: File) : AutoCloseable {
             clientArch = "windows_amd64",
         )
     val notice = MutableStateFlow("")
+    private val releases = ReleaseUpdates.create("WLY-666/GGGateway", APP_VERSION.removePrefix("v"))
+    internal val updates =
+        ReleaseUpdateCoordinator(
+            releases,
+            store =
+                DesktopUpdateStore(root.resolve("updates.properties")) {
+                    notice.value = "更新偏好未能保存，请检查本地数据目录的写入权限。"
+                },
+        )
+    internal val installer = releases?.let { WindowsInstaller(root.resolve("updates"), it) }
     val addresses = MutableStateFlow(lanAddresses())
     val day = MutableStateFlow(QuotaDay.key())
     internal val cycle = cycleIndex()

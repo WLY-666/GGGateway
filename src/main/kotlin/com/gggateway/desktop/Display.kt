@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.serialization.Serializable
 
-internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.6")
+internal val APP_VERSION = "v" + (System.getProperty("gg.version") ?: "0.1.7")
 internal val LocalForeground = compositionLocalOf { true }
 internal val LocalCompact = compositionLocalOf { false }
 internal val LocalDisplay = compositionLocalOf<DisplayScale> { error("Missing desktop scale") }

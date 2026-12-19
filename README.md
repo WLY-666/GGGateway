@@ -2,17 +2,15 @@
 
 Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访问、局域网及 Cloudflare Tunnel。可独立运行，无需连接手机。
 
-**[Windows v0.1.6](https://github.com/WLY-666/GGGateway/releases/tag/v0.1.6)**　[下载安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/download/v0.1.6/SHA256SUMS.txt)　·　[更新日志](CHANGELOG.md)
+**Windows v0.1.7**　[GitHub 最新正式版](https://github.com/WLY-666/GGGateway/releases/latest)　·　[下载安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Setup.exe)　·　[下载免安装版](https://github.com/WLY-666/GGGateway/releases/latest/download/GGGateway-Windows-x64-Portable.zip)　·　[SHA-256 校验文件](https://github.com/WLY-666/GGGateway/releases/latest/download/SHA256SUMS.txt)　·　[更新日志](CHANGELOG.md)
 
 ![Windows 桌面概览](docs/overview.png)
 
-## v0.1.6 更新亮点
+## v0.1.7 更新亮点
 
-- **显示与鼠标响应**　自动缩放跟随 Windows，窗口还原时保留正常尺寸。滚轮、导航和悬停高亮响应更直接。按 `Ctrl + 0` 可重置缩放。
-- **调用记录**　修复悬停时的白边和多余分隔线。流式请求只需更新可见的计时和 Token 单元格，减少整张列表的重复计算。
-- **登录与邮箱**　改进两步验证后的自动返回。已有账号如缺少邮箱，点击「未获取邮箱 · 点击刷新」即可尝试补全。
-
-[查看 v0.1.4 至 v0.1.6 分版本更新日志](CHANGELOG.md)
+- **Token 构成**　调用详情用彩色分段条显示未缓存输入、缓存命中、思考和输出正文的数量与占比。有工具输入时单独列出。缓存命中率按总输入计算，思考占比按总输出计算。
+- **请求信息**　点击复制图标可复制请求 ID。查看路径、客户端与上游模型、思考配置、账号、重试和续写、切换账号次数、结束原因、工具、错误类型及搜索来源。旧记录也能显示已保存的字段，无需开启正文留存。
+- **检查更新**　在「设置 → 关于」管理自动检查、手动检查和安装。下载、校验与安装确认都在应用内完成。
 
 ![深色模式调用详情，使用演示数据](docs/details.png)
 
@@ -21,8 +19,18 @@ Windows 10 / 11 x64 桌面网关，支持 OpenAI 和 Gemini 接口、本机访�
 - 安装版运行 `GGGateway-Windows-x64-Setup.exe`，使用开始菜单或桌面快捷方式启动。安装包尚未进行代码签名。
 - 免安装版把 `GGGateway-Windows-x64-Portable.zip` 完整解压，打开 `GGGateway\GGGateway.exe`。请保留同级的 app 和 runtime 文件夹。两个版本均附带 `app\Windows.md` 使用说明和 `app\CHANGELOG.md` 更新日志。
 - 两种版本均内置 Java 21，共用当前 Windows 用户的本地数据。登录组件需要 .NET Framework 4.8 和 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。旧版 Windows 10 可能需要单独安装。
-- 支持托盘时，关闭主窗口会让应用继续在后台运行。双击托盘图标恢复窗口。可从托盘菜单或「设置 → 关于」退出。更新前请先退出旧版。
+- 支持托盘时，关闭主窗口会让应用继续在后台运行。双击托盘图标恢复窗口。可从托盘菜单或「设置 → 关于」退出。手动升级时请先从托盘退出旧版。
 - 右键托盘图标可显示主窗口、启停网关或退出。使用 [Windows 原生 Unicode 菜单](https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-appendmenuw)显示中文。旧版右键菜单如果显示方框，最后一项是退出。
+
+## 检查与安装更新
+
+从 v0.1.6 或更早版本升级时，请先手动安装 v0.1.7 或解压新版。自 v0.1.7 起，应用默认在启动和后台运行期间检查本仓库的 GitHub 正式版。成功检查后 24 小时内复用结果。可在「设置 → 关于」关闭自动检查，或随时点击「检查更新」。检查请求携带应用版本，不发送账号、密钥或调用内容。
+
+1. 发现新版本时，选择「下载更新」「稍后」或「跳过此版本」。稍后会等到下次启动再提醒。跳过后仍可在「关于」中选择「查看更新」。
+2. 下载时可以取消。程序会核对文件大小和 SHA-256。GitHub API 限流时，通过正式版下载地址和同一版本的 `SHA256SUMS.txt` 复核。校验不通过时不会启动安装程序。
+3. 等正在处理的请求完成后，点击「退出并安装」。网关会停止，请按 Windows 安装向导操作，完成后从开始菜单打开新版。免安装版使用相同向导，原免安装目录保持不变。要继续免安装使用，请下载新版 ZIP 并解压到新目录。
+
+更新偏好和检查结果保存在 `%LOCALAPPDATA%\GGGateway\updates.properties`。下载文件位于同级 `updates` 目录，应用下次启动时清理。
 
 ## 显示和缩放
 

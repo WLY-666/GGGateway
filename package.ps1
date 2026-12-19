@@ -2,7 +2,7 @@ param(
     [string]$Jdk = $env:JAVA_HOME,
     [string]$Gradle = "$PSScriptRoot\gradlew.bat",
     [string]$Destination = "$PSScriptRoot\build\release",
-    [string]$Version = '0.1.6',
+    [string]$Version = '0.1.7',
     [switch]$ImageOnly
 )
 $ErrorActionPreference = 'Stop'

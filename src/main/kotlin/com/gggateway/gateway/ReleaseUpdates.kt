@@ -10,7 +10,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import okhttp3.Call
 import okhttp3.Callback
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -52,25 +51,54 @@ class ReleaseUpdates private constructor(val repository: String, internal val in
     fun releaseUrl(version: String): String = "https://github.com/$repository/releases/tag/v$version"
 
     suspend fun latestVersion(): String = withContext(Dispatchers.IO) {
-        val url = "https://api.github.com/repos/$repository/releases".toHttpUrl().newBuilder()
-            .addQueryParameter("per_page", "30")
-            .build()
+        val body = releases("?per_page=30")
+        if (body != null) newestVersion(body, installedVersion).text else latestInstallerVersion()
+    }
+
+    internal suspend fun releaseByVersion(version: String): String? = withContext(Dispatchers.IO) {
+        require(newerVersion(version) != null)
+        val body = releases("/tags/v$version")
+        if (body == null && latestInstallerVersion() != version) throw IOException("Release changed")
+        body
+    }
+
+    // A shared public IP can exhaust the anonymous API quota. GitHub's latest
+    // asset redirect still identifies the stable release without fetching an exe.
+    private suspend fun latestInstallerVersion(): String {
         val request = Request.Builder()
-            .url(url)
+            .url("$repositoryUrl/releases/latest/download/$INSTALLER_NAME")
+            .header("User-Agent", "GGGateway/$installedVersionText")
+            .build()
+        return client.newCall(request).await().use { response ->
+            if (!response.isRedirect) throw IOException("Missing release redirect")
+            installerVersion(response.header("Location").orEmpty()) ?: throw IOException("Invalid release redirect")
+        }
+    }
+
+    internal fun installerVersion(location: String): String? {
+        val version = location.removePrefix("$repositoryUrl/releases/download/v").removeSuffix("/$INSTALLER_NAME")
+        if (location != "$repositoryUrl/releases/download/v$version/$INSTALLER_NAME") return null
+        return AppReleaseVersion.parse(version)?.text
+    }
+
+    private suspend fun releases(suffix: String): String? {
+        val request = Request.Builder()
+            .url("https://api.github.com/repos/$repository/releases$suffix")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "GGGateway/${installedVersion.text}")
             .build()
-        client.newCall(request).await().use { response ->
+        return client.newCall(request).await().use { response ->
+            if (response.code == 403 || response.code == 429) return@use null
             if (!response.isSuccessful) throw IOException("GitHub HTTP ${response.code}")
-            val body = response.body?.string() ?: throw IOException("Empty GitHub response")
-            newestVersion(body, installedVersion).text
+            response.body?.string() ?: throw IOException("Empty GitHub response")
         }
     }
 
     companion object {
         private val repositoryPattern = Regex("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+")
-        private val client by lazy { OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build() }
+        internal const val INSTALLER_NAME = "GGGateway-Windows-x64-Setup.exe"
+        private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build() }
 
         fun isValidRepository(repository: String): Boolean =
             repositoryPattern.matches(repository) && !repository.endsWith("/.") && !repository.endsWith("/..")
@@ -92,9 +120,8 @@ class ReleaseUpdates private constructor(val repository: String, internal val in
                 val tag = release["tag_name"].text?.takeIf { it.startsWith("v") } ?: continue
                 val version = AppReleaseVersion.parse(tag.removePrefix("v")) ?: continue
                 if (version <= newest) continue
-                val expected = "GGGateway-Windows-x64-Setup.exe"
                 if (release["assets"].items.any {
-                    it["name"].text == expected && it["state"].text == "uploaded" && (it["size"].long ?: 0) > 0
+                    it["name"].text == INSTALLER_NAME && it["state"].text == "uploaded" && (it["size"].long ?: 0) > 0
                 }) newest = version
             }
             return newest
@@ -171,6 +198,12 @@ class ReleaseUpdateCoordinator(
     val activePrompt: StateFlow<Prompt?> = mutablePrompt.asStateFlow()
     val status: StateFlow<Status> = mutableStatus.asStateFlow()
 
+    // Explicitly opening an available update also works after "skip this version".
+    fun showAvailable() {
+        val current = mutableStatus.value as? Status.Available ?: return
+        mutablePrompt.value = Prompt(current.version, source?.installedVersionText ?: return, current.url)
+    }
+
     fun setAutoCheckEnabled(enabled: Boolean): Boolean {
         val previous = mutableAutoCheck.value
         if (previous == enabled) return false
@@ -233,12 +266,12 @@ class ReleaseUpdateCoordinator(
 
         val requestGeneration = generation
         mutableStatus.value = Status.Checking
-        store.setLastCheckMillis(source.repository, now)
         try {
             val latestText = fetchLatest(source)
             if (requestGeneration != generation) return
             val parsed = AppReleaseVersion.parse(latestText) ?: throw IOException("Invalid release version: $latestText")
             store.setCachedVersion(source.repository, parsed.text)
+            store.setLastCheckMillis(source.repository, now)
             mutableStatus.value = statusFor(parsed, source)
             presentIfEligible(parsed, source, manual)
         } catch (error: CancellationException) {

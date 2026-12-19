@@ -15,6 +15,115 @@ import java.nio.file.Files
 import kotlin.test.*
 
 class DisplayTest {
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun cachedUpdateDoesNotInterruptBackgroundOperation() {
+        val root = Files.createTempDirectory("GGGateway-prompt-").toFile()
+        try {
+            val store = DesktopUpdateStore(root.resolve("updates.properties"))
+            store.setCachedVersion("WLY-666/GGGateway", "9.9.9")
+            DesktopRuntime(root, File("unused")).use { rt ->
+                rt.updates.showAvailable()
+                assertNotNull(rt.updates.activePrompt.value)
+                var foreground by mutableStateOf(false)
+                val scene =
+                    ImageComposeScene(760, 510, density = Density(1f)) {
+                        DesktopScreen(DisplayScale(100), true, foreground) {
+                            UpdateDialog(rt) { fail("Unexpected quit") }
+                        }
+                    }
+                try {
+                    val hidden =
+                        scene.render().use {
+                            checkNotNull(it.encodeToData()).use { data -> data.bytes }
+                        }
+                    foreground = true
+                    repeat(5) { scene.render().close() }
+                    val visible =
+                        scene.render().use {
+                            checkNotNull(it.encodeToData()).use { data -> data.bytes }
+                        }
+                    File("build/previews")
+                        .apply { mkdirs() }
+                        .resolve("update.png")
+                        .writeBytes(visible)
+                    assertTrue(visible.size > hidden.size)
+                    rt.updates.ignoreForSession("9.9.9")
+                    repeat(5) { scene.render().close() }
+                    val dismissed =
+                        scene.render().use {
+                            checkNotNull(it.encodeToData()).use { data -> data.bytes }
+                        }
+                    assertContentEquals(hidden, dismissed)
+                } finally {
+                    scene.close()
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun tokenBreakdownMatchesMobileAndPreservesTotals() {
+        val record = InvocationRecord(inputTokens = 43427, outputTokens = 2531)
+        val parts = tokenParts(record)
+        assertEquals(listOf("未缓存输入", "缓存命中", "思考", "输出正文"), parts.map { it.first })
+        assertEquals(listOf(945, 0, 0, 55), tokenShares(parts.map { it.second }))
+        val mixed =
+            record.copy(inputTokens = 12, cacheTokens = 8, toolInputTokens = 2, thinkingTokens = 7)
+        assertEquals(listOf(4L, 8L, 2L, 7L, 2531L), tokenParts(mixed).map { it.second })
+        assertEquals(
+            mixed.inputTotal!! + mixed.outputTotal!!,
+            tokenParts(mixed).sumOf { it.second },
+        )
+        assertEquals(0L, tokenParts(record.copy(cacheTokens = 99999)).first().second)
+        assertEquals(listOf(334, 333, 333), tokenShares(listOf(1, 1, 1)))
+        assertTrue(tokenShares(listOf(0, 0)).isEmpty())
+        assertEquals(1000, tokenShares(listOf(Long.MAX_VALUE, Long.MAX_VALUE)).sum())
+    }
+
+    @Test
+    fun requestInformationShowsOnlyRelevantValues() {
+        val r =
+            InvocationRecord(
+                model = "pg-demo",
+                upstreamModel = "demo",
+                path = "/chat/completions",
+                accountLabel = "演示",
+                tier = AccountTier.PRO,
+                status = InvocationStatus.SUCCESS,
+                finishReason = "STOP",
+                clientFinishReason = "tool_calls",
+                tools = listOf("get_weather"),
+                retryCount = 1,
+                continued = 2,
+                groundingSources = 3,
+            )
+        val fields = requestFields(r).toMap()
+        assertEquals("模型默认", fields["思考配置"])
+        assertEquals("演示 · Pro", fields["命中账号"])
+        assertEquals("1 次 / 2 轮", fields["重试 / 续写"])
+        assertEquals("STOP", fields["上游结束原因"])
+        assertEquals("tool_calls", fields["客户端结束原因"])
+        assertEquals("get_weather", fields["工具"])
+        assertEquals("3 个", fields["搜索来源"])
+        val failed =
+            requestFields(
+                    r.copy(
+                        status = InvocationStatus.ERROR,
+                        clientFinishReason = "STOP",
+                        errorStatus = "TIMEOUT",
+                        thinking = "HIGH",
+                    )
+                )
+                .toMap()
+        assertNull(failed["客户端结束原因"])
+        assertNotNull(failed["最后尝试账号"])
+        assertEquals("TIMEOUT", failed["错误类型"])
+        assertEquals("HIGH", failed["思考配置"])
+    }
+
     @Test
     fun workAreaKeepsMonitorOffsetsAndTaskbar() {
         assertEquals(
@@ -277,13 +386,20 @@ class DisplayTest {
                 ) {
                     val nav =
                         Navigation().apply {
-                            if (tab != 4) go(tab)
+                            if (tab == 5) {
+                                go(3)
+                                setting = "关于"
+                            } else if (tab != 4) go(tab)
                             else
                                 openCall(
                                     InvocationRecord(
-                                        id = "preview-013",
+                                        id = "12345678-abcd-4321-abcd-000000000017",
                                         protocol = ApiProtocol.OPENAI,
-                                        model = "gemini-demo",
+                                        model = "pg-gemini-demo",
+                                        upstreamModel = "gemini-demo",
+                                        finishReason = "STOP",
+                                        clientFinishReason = "tool_calls",
+                                        tools = listOf("get_weather"),
                                         delivery = "流式（SSE）",
                                         accountLabel = "演示账号",
                                         tier = AccountTier.PRO,
@@ -343,6 +459,9 @@ class DisplayTest {
                 }
                 preview(1120, 760, 1f, 0)
                 preview(1120, 850, 1f, 4, true)
+                preview(1240, 1090, 1f, 4, true)
+                preview(1120, 820, 1f, 5)
+                preview(760, 510, 1f, 5, true)
                 preview(760, 510, 1f, 4)
                 for (tab in 0..3) preview(784, 525, 1f, tab)
                 preview(1680, 1110, 1.5f, 0)

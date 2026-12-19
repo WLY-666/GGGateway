@@ -200,7 +200,9 @@ fun Settings(
                                 listOf(0).plus(zoomSteps).forEach { step ->
                                     DropdownMenuItem(
                                         text = {
-                                            Text(if (step == 0) "跟随 Windows  (Ctrl+0)" else "$step%")
+                                            Text(
+                                                if (step == 0) "跟随 Windows  (Ctrl+0)" else "$step%"
+                                            )
                                         },
                                         onClick = {
                                             display.selected = step
@@ -337,7 +339,8 @@ fun ServiceOptions(
                     if (LocalTrayAvailable.current) Button(hide) { Text("收起到托盘") }
                     Tiny("退出 GGGateway") { quit() }
                 }
-            "关于" ->
+            "关于" -> {
+                UpdateSettings(rt.updates)
                 Panel {
                     GatewayBrandMark(Modifier.size(54.dp))
                     Lead("GGGateway  $APP_VERSION")
@@ -346,11 +349,12 @@ fun ServiceOptions(
                     Tiny("打开 GitHub 仓库") {
                         rt.perform {
                             java.awt.Desktop.getDesktop()
-                                .browse(java.net.URI("https://github.com/WLY-666/GGGateway"))
+                                .browse(java.net.URI(rt.updates.repositoryUrl ?: return@perform))
                         }
                     }
                     Tiny("退出 GGGateway") { quit() }
                 }
+            }
             "签名与重试" ->
                 Panel {
                     Lead("完整网页兼容")

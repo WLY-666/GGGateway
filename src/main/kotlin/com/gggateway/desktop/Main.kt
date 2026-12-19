@@ -228,6 +228,14 @@ fun main() {
         application(exitProcessOnExit = false) {
             var visible by remember { mutableStateOf(true) }
             val nav = remember { Navigation() }
+            LaunchedEffect(runtime) {
+                withContext(Dispatchers.IO) { runtime.installer?.cleanOldDownloads() }
+                while (isActive) {
+                    if (runtime.updates.activePrompt.value == null) runtime.updates.check()
+                    // Re-evaluate the 24-hour interval even when running in the tray.
+                    delay(60 * 60 * 1000L)
+                }
+            }
             val phase by runtime.server.phase.collectAsState()
             var activation by remember { mutableIntStateOf(0) }
             val windowState =
@@ -358,6 +366,7 @@ fun App(
     val tabs = rememberSaveableStateHolder()
     val message by rt.notice.collectVisible()
     val snack = remember { SnackbarHostState() }
+    UpdateDialog(rt, quit)
     LaunchedEffect(message) {
         if (message.isNotEmpty()) {
             snack.showSnackbar(message, withDismissAction = true)
